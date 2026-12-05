@@ -1,0 +1,167 @@
+// Minimal Supabase client: email-code sign-in and the three database calls sync needs.
+// It talks to Supabase's public HTTP endpoints directly, so the app has no dependencies.
+
+const SESSION_KEY = 'canvas-compass-auth';
+
+export class ApiError extends Error {
+  constructor(message, status) { super(message); this.name = 'ApiError'; this.status = status; }
+}
+export class OfflineError extends Error {
+  constructor() { super('Network unavailable'); this.name = 'OfflineError'; }
+}
+
+function isSecretKey(key) {
+  if (key.startsWith('sb_secret_')) return true;
+  const parts = key.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    // Legacy keys are tokens whose payload names their role; only "anon" belongs in a browser.
+    return JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))).role !== 'anon';
+  } catch {
+    return false;
+  }
+}
+
+/** Validates config.js. Sync stays off unless this returns { ok: true }. */
+export function checkConfig(url, key) {
+  if (!url || !key) return { ok: false, reason: 'missing' };
+  if (isSecretKey(key)) return { ok: false, reason: 'secret-key' };
+  let parsed;
+  try { parsed = new URL(url); } catch { return { ok: false, reason: 'bad-url' }; }
+  const local = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  if (parsed.protocol !== 'https:' && !(local && parsed.protocol === 'http:')) return { ok: false, reason: 'bad-url' };
+  return { ok: true, url: parsed.origin };
+}
+
+// PostgREST needs values containing reserved characters wrapped in double quotes.
+const quote = value => `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+export function createClient({ url, key, fetch: fetchFn = (...args) => globalThis.fetch(...args), storage, now = Date.now }) {
+  let session = null;
+  let refreshing = null;
+  try { session = JSON.parse(storage.getItem(SESSION_KEY)); } catch { session = null; }
+
+  function store(data, user = data.user) {
+    session = {
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token,
+      expiresAt: Number(data.expires_at) || Math.floor(now() / 1000) + Number(data.expires_in || 3600),
+      user: { id: user.id, email: user.email }
+    };
+    storage.setItem(SESSION_KEY, JSON.stringify(session));
+  }
+  function clear() { session = null; storage.removeItem(SESSION_KEY); }
+
+  async function call(path, { method = 'GET', body, token, headers = {} } = {}) {
+    let response;
+    try {
+      response = await fetchFn(`${url}${path}`, {
+        method,
+        headers: {
+          apikey: key,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...headers
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined
+      });
+    } catch {
+      throw new OfflineError();
+    }
+    const text = await response.text();
+    let data = null;
+    if (text) { try { data = JSON.parse(text); } catch { data = null; } }
+    if (!response.ok) {
+      throw new ApiError(data?.msg || data?.message || data?.error_description || `Request failed (${response.status})`, response.status);
+    }
+    return data;
+  }
+
+  async function refresh() {
+    try {
+      store(await call('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: session.refreshToken } }));
+    } catch (error) {
+      // A rejected refresh token means the sign-in is over; a network or server hiccup does not.
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429) {
+        clear();
+        throw new ApiError('Your sign-in has expired.', 401);
+      }
+      throw error;
+    }
+  }
+
+  async function accessToken() {
+    if (!session) throw new ApiError('Not signed in.', 401);
+    if (session.expiresAt - now() / 1000 <= 60) {
+      refreshing ||= refresh().finally(() => { refreshing = null; });
+      await refreshing;
+    }
+    return session.accessToken;
+  }
+
+  async function authed(path, options) {
+    const token = await accessToken();
+    try {
+      return await call(path, { ...options, token });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) clear();
+      throw error;
+    }
+  }
+
+  return {
+    get user() { return session?.user || null; },
+
+    /** Emails a one-time code (and sign-in link) to the address. Creates the account if new. */
+    sendCode(email, redirectTo) {
+      const query = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
+      return call(`/auth/v1/otp${query}`, { method: 'POST', body: { email, create_user: true } });
+    },
+
+    async verifyCode(email, code) {
+      store(await call('/auth/v1/verify', { method: 'POST', body: { type: 'email', email, token: code } }));
+      return session.user;
+    },
+
+    /** Completes sign-in when the emailed link was opened instead of typing the code. */
+    async completeFromHash(hash) {
+      const params = new URLSearchParams(String(hash || '').replace(/^#/, ''));
+      if (params.get('error_description')) throw new ApiError(params.get('error_description'), 400);
+      if (!params.get('access_token') || !params.get('refresh_token')) return null;
+      const data = Object.fromEntries(params);
+      store(data, await call('/auth/v1/user', { token: data.access_token }));
+      return session.user;
+    },
+
+    async signOut() {
+      const token = session?.accessToken;
+      clear();
+      if (token) { try { await call('/auth/v1/logout?scope=local', { method: 'POST', token }); } catch { /* already signed out locally */ } }
+    },
+
+    /** Rows stored after the given position, oldest first. `after` is { at, uid } or { at } or null. */
+    pull(table, columns, after, limit) {
+      const params = new URLSearchParams({ select: columns.join(','), order: 'synced_at.asc,uid.asc', limit: String(limit) });
+      if (after?.at && after.uid != null) {
+        params.set('or', `(synced_at.gt.${quote(after.at)},and(synced_at.eq.${quote(after.at)},uid.gt.${quote(after.uid)}))`);
+      } else if (after?.at) {
+        params.set('synced_at', `gt.${after.at}`);
+      }
+      return authed(`/rest/v1/${table}?${params}`);
+    },
+
+    /** Inserts or updates rows; the database keeps whichever copy of each row is newer. */
+    upsert(table, rows) {
+      return authed(`/rest/v1/${table}?on_conflict=user_id,uid`, {
+        method: 'POST', body: rows, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }
+      });
+    },
+
+    /** Deletes every row this account owns in the table. */
+    async removeAll(table) {
+      const userId = session?.user.id;
+      if (!userId) throw new ApiError('Not signed in.', 401);
+      return authed(`/rest/v1/${table}?user_id=eq.${userId}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+    }
+  };
+}

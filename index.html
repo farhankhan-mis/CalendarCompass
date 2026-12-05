@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Canvas Compass turns a Canvas calendar export into a focused study plan.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#5b5bd6">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Compass">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <title>Canvas Compass</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#">Canvas <span>Compass</span></a>
+      <div class="header-actions">
+        <p id="privacyStatus">Private · stored on this device</p>
+        <button id="syncButton" class="text-button" type="button" hidden>Sync devices</button>
+        <button id="installButton" class="text-button" type="button" hidden>Install app</button>
+        <button id="resetButton" class="text-button" type="button">Reset data</button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div>
+        <p class="eyebrow">YOUR SCHOOLWORK, MADE MANAGEABLE</p>
+        <h1>Know what to do next.</h1>
+        <p class="hero-copy">Import your Canvas calendar and turn scattered deadlines into a clear, realistic plan.</p>
+      </div>
+      <div class="date-card">
+        <span id="todayLabel"></span>
+        <strong id="todayDate"></strong>
+      </div>
+    </section>
+
+    <section id="importPanel" class="import-panel">
+      <div class="import-icon" aria-hidden="true">↥</div>
+      <div>
+        <h2>Import your Canvas calendar</h2>
+        <p>Choose the <strong>.ics</strong> file you downloaded from Canvas. It stays in this browser.</p>
+      </div>
+      <label class="primary-button" for="fileInput">Choose .ics file</label>
+      <input id="fileInput" type="file" accept=".ics,text/calendar" hidden>
+    </section>
+
+    <section id="dashboard" class="dashboard" hidden>
+      <div class="summary-grid">
+        <article class="summary-card accent"><span>Due next 7 days</span><strong id="weekCount">0</strong></article>
+        <article class="summary-card"><span>Estimated workload</span><strong id="workload">0h</strong></article>
+        <article class="summary-card"><span>Completed</span><strong id="completedCount">0</strong></article>
+        <article class="summary-card warning"><span>Overdue</span><strong id="overdueCount">0</strong></article>
+      </div>
+
+      <div class="workspace-grid">
+        <section class="panel focus-panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">SMART PRIORITY</p><h2>Your next move</h2></div>
+            <button id="reimportButton" class="text-button" type="button">Import updated file</button>
+          </div>
+          <div id="nextMove" class="next-move"></div>
+          <div class="plan-settings">
+            <label>Study time today
+              <select id="availableTime">
+                <option value="60">1 hour</option>
+                <option value="120" selected>2 hours</option>
+                <option value="180">3 hours</option>
+                <option value="240">4 hours</option>
+                <option value="360">6 hours</option>
+              </select>
+            </label>
+          </div>
+          <div id="dailyPlan" class="daily-plan"></div>
+        </section>
+
+        <aside class="panel course-panel">
+          <div class="panel-heading"><div><p class="eyebrow">AT A GLANCE</p><h2>Courses</h2></div></div>
+          <div id="courseList" class="course-list"></div>
+        </aside>
+      </div>
+
+      <section class="panel assignments-panel">
+        <div class="panel-heading assignments-heading">
+          <div><p class="eyebrow">ALL COURSEWORK</p><h2>Assignments</h2></div>
+          <div class="filters">
+            <input id="searchInput" type="search" placeholder="Search assignments" aria-label="Search assignments">
+            <select id="statusFilter" aria-label="Filter by status">
+              <option value="open">Open</option>
+              <option value="all">All</option>
+              <option value="completed">Completed</option>
+              <option value="overdue">Overdue</option>
+              <option value="removed">Removed</option>
+            </select>
+          </div>
+        </div>
+        <div id="assignmentList" class="assignment-list"></div>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="taskDialog">
+    <form id="taskForm" method="dialog">
+      <button id="dialogClose" class="dialog-close" type="button" aria-label="Close without saving">×</button>
+      <p class="eyebrow">PLAN THIS TASK</p>
+      <h2 id="dialogTitle"></h2>
+      <input id="dialogUid" type="hidden">
+      <label>Estimated effort
+        <select id="effortInput">
+          <option value="15">15 minutes</option><option value="30">30 minutes</option>
+          <option value="45">45 minutes</option><option value="60">1 hour</option>
+          <option value="90">1.5 hours</option><option value="120">2 hours</option>
+          <option value="180">3 hours</option><option value="240">4 hours</option>
+        </select>
+      </label>
+      <label>Notes<textarea id="notesInput" rows="4" placeholder="Add requirements, links, or your next step…"></textarea></label>
+      <button class="primary-button save-button" value="default" type="submit">Save task</button>
+      <button id="removeButton" class="text-button remove-button" type="button">Remove from list</button>
+    </form>
+  </dialog>
+
+  <dialog id="syncDialog">
+    <div class="sync-body">
+      <button id="syncClose" class="dialog-close" type="button" aria-label="Close">×</button>
+      <p class="eyebrow">OPTIONAL</p>
+      <h2>Sync across devices</h2>
+      <section id="syncSignedOut">
+        <p class="sync-copy">Sign in with your email to keep your phone and computer in step. Titles, courses, due dates, links, completion, effort and notes are saved to your private account. The Canvas file and assignment descriptions never leave this device. Without signing in, everything stays here as before.</p>
+        <form id="emailForm">
+          <label>Email<input id="emailInput" type="email" autocomplete="email" required></label>
+          <button class="primary-button save-button" type="submit">Email me a sign-in code</button>
+        </form>
+        <form id="codeForm" hidden>
+          <label>Code from the email<input id="codeInput" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required></label>
+          <button class="primary-button save-button" type="submit">Sign in</button>
+          <button id="changeEmail" class="text-button remove-button" type="button">Use a different email</button>
+        </form>
+      </section>
+      <section id="syncSignedIn" hidden>
+        <p class="sync-copy">Signed in as <strong id="syncEmail"></strong><br><span id="syncDetail"></span></p>
+        <button id="syncNow" class="primary-button save-button" type="button">Sync now</button>
+        <button id="signOutButton" class="text-button remove-button" type="button">Sign out</button>
+        <button id="deleteCloudButton" class="text-button remove-button" type="button">Delete my synced data</button>
+      </section>
+      <p id="syncMessage" class="sync-message" role="status"></p>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

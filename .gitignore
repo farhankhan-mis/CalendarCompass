@@ -1,0 +1,9 @@
+# Private calendar exports must never be committed or deployed
+*.ics
+
+# Secrets and local settings
+.env
+.env.*
+.claude/
+
+node_modules/

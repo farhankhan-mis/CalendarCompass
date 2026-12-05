@@ -1,0 +1,96 @@
+# Canvas Compass
+
+A private, browser-based schoolwork planner that imports a Canvas LMS `.ics` calendar export.
+
+## Run it
+
+Requires Node.js 22 or newer. There is nothing to install.
+
+```powershell
+npm start
+```
+
+Then open `http://localhost:4173` and choose the `.ics` file downloaded from Canvas.
+
+```powershell
+npm test
+```
+
+runs the parser, planner, and sync tests.
+
+## Files
+
+- `index.html`, `styles.css`: interface
+- `app.js`: page rendering, storage, and interactions
+- `planner.js`: pure state and planning logic (priority, daily plan, import merge, saved-data migration)
+- `ics-parser.js`: Canvas calendar parser
+- `config.js`: the two public Supabase values that switch sync on (empty by default)
+- `supabase-client.js`: small sign-in and database client (no dependencies)
+- `sync-core.js`: merge rules and the sync routine
+- `sync-ui.js`: sign-in dialog, status line, and sync scheduling
+- `supabase/schema.sql`: database tables and row-level security
+- `sw.js`, `manifest.webmanifest`, `icons/`: installable, offline-capable PWA
+- `serve.mjs`: local development server
+- `test-parser.mjs`, `test-planner.mjs`, `test-sync.mjs`: tests
+
+## Phone access
+
+The interface is responsive and includes a web app manifest plus offline service worker. Once it is hosted over HTTPS, open it on a phone and choose **Add to Home Screen** (iPhone/Safari) or **Install app** (Android/Chrome). Canvas calendar files can be imported from the phone's Files app.
+
+The service worker serves the saved copy first and refreshes it in the background, so a new release appears the second time the app is opened. When changing cached files, bump `CACHE` in `sw.js`.
+
+## Privacy
+
+- The calendar file is parsed in the browser and is never uploaded.
+- Assignments, effort estimates, notes, and completion state are stored in browser `localStorage`.
+- Links from the calendar are only kept if they are `http` or `https`.
+- Reset data removes that browser-local copy.
+- The private Canvas calendar-feed URL is never requested, stored, or placed in source code.
+- Sync is off unless `config.js` is filled in and you sign in. When it is on, each assignment's title, course, due date, and link, plus your completion, effort, and notes, are stored in your own Supabase project. The `.ics` file and assignment descriptions are never uploaded.
+- "Delete my synced data" in the sync dialog erases the account's rows. Signing out keeps the device copy.
+- A Content-Security-Policy limits network access to this site and `*.supabase.co`.
+
+## Set up sync (optional)
+
+You need a free Supabase account. Dashboard labels change now and then; the names below may differ slightly.
+
+1. **Create a project** at supabase.com. It asks for a database password: generate one, keep it in a password manager, and never put it in this repository. The app does not use it.
+2. **Create the tables.** Open SQL Editor, paste the contents of `supabase/schema.sql`, and run it.
+3. **Make the email show a code.** Under Authentication > Emails, edit the "Magic Link" template so its body includes the code, for example: `Your Canvas Compass code is {{ .Token }}`. Without this the email only contains a link, which opens the browser and not the installed app on a phone.
+4. **Allow your site.** Under Authentication > URL Configuration, set Site URL to the deployed HTTPS address and add `http://localhost:4173` to Redirect URLs for local testing.
+5. **Fill in `config.js`.** From Project Settings > API, copy the Project URL and the **publishable** key (older projects: "anon" key). These two values are meant to be public. Never use the secret / service_role key; the app refuses to start sync if it sees one.
+6. **Check it.** Run `npm start`, choose "Sync devices", sign in, then sign in on a second browser and confirm a completed assignment appears there.
+
+To confirm the protection works, open Table Editor: every row should carry your user id, and both tables should show row-level security enabled.
+
+Limits to know: free projects pause after a period with no activity (unpause from the dashboard; the app keeps working locally meanwhile), and Supabase's built-in email sender allows only a few messages per hour.
+
+## How sync resolves conflicts
+
+Each assignment, and each assignment's completion/effort/notes, is merged separately. The most recently changed copy wins, judged by the device clock at the time of the change, and the database refuses to replace a newer row with an older one. Changes made offline are uploaded on the next launch or when the connection returns.
+
+## Saved data format (version 2)
+
+Stored under the `canvas-compass-v1` key; version 1 data is upgraded automatically on load.
+
+- `tasks[]`: `uid`, `title`, `course`, `description`, `url`, `due`, `updatedAt`, `deleted`
+- `meta[uid]`: `completed`, `effort`, `notes`, `updatedAt`
+
+`updatedAt` changes only when a record's content changes, and removing an assignment sets `deleted` instead of erasing it. Both exist so that two devices can later merge their copies record by record, newest change winning.
+
+## Current scope
+
+- Imports and merges updated Canvas calendar exports
+- Shows deadlines, overdue work, course totals, and seven-day workload
+- Builds a priority-based daily study plan using available time
+- Tracks completion, effort estimates, and notes locally
+- Lets you remove (and restore) calendar entries that are not real assignments
+- Links back to Canvas when the calendar event includes a URL
+
+## Roadmap
+
+1. ~~Bug fixes and sync-ready data model~~ (done, version 0.2)
+2. ~~Optional sign-in and cross-device sync with Supabase~~ (done, version 0.3; needs testing against a real project)
+3. HTTPS deployment on a static host and install testing on iPhone and Android.
+
+Canvas calendar feeds may not include full instructions or submission status. A future Claude integration can summarize assignment details that the student deliberately provides, without exposing the private calendar URL.

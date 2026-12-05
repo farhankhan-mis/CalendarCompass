@@ -1,0 +1,10 @@
+{
+  "name": "canvas-compass",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node test-parser.mjs && node test-planner.mjs && node test-sync.mjs"
+  }
+}
