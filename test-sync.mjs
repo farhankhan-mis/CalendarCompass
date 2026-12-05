@@ -235,9 +235,20 @@ const KEY = 'sb_publishable_test';
   const net = fakeFetch(() => ({ json: { id: 'user-9', email: 'link@example.edu' } }));
   const client = createClient({ url: 'https://abc.supabase.co', key: KEY, fetch: net.fetch, storage });
   assert.equal(await client.completeFromHash('#nothing=here'), null);
+  // Pasted link: only the token and type are used, and they go to this project.
+  await assert.rejects(client.verifyLink('hello'), /does not look like/);
+  await assert.rejects(client.verifyLink('https://abc.supabase.co/auth/v1/verify?type=magiclink'), /does not look like/);
   await assert.rejects(client.completeFromHash('#error=access_denied&error_description=Email+link+is+invalid'), /Email link is invalid/);
   assert.deepEqual(await client.completeFromHash('#access_token=AT&refresh_token=RT&expires_in=3600&token_type=bearer'), { id: 'user-9', email: 'link@example.edu' });
   assert.equal(net.requests[0].headers.Authorization, 'Bearer AT');
+  {
+    const linkNet = fakeFetch(() => ({ json: sessionJson('t-link', 4_000_000_000) }));
+    const linkClient = createClient({ url: 'https://abc.supabase.co', key: KEY, fetch: linkNet.fetch, storage: memoryStorage() });
+    await linkClient.verifyLink(' https://abc.supabase.co/auth/v1/verify?token=HASH123&type=signup&redirect_to=https://evil.example/ ');
+    assert.equal(linkNet.requests[0].url, 'https://abc.supabase.co/auth/v1/verify');
+    assert.deepEqual(linkNet.requests[0].body, { type: 'signup', token_hash: 'HASH123' });
+    assert.equal(linkClient.user.email, 'student@example.edu');
+  }
 }
 
 console.log('Sync tests passed.');

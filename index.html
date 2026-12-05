@@ -132,10 +132,11 @@
         <p class="sync-copy">Sign in with your email to keep your phone and computer in step. Titles, courses, due dates, links, completion, effort and notes are saved to your private account. The Canvas file and assignment descriptions never leave this device. Without signing in, everything stays here as before.</p>
         <form id="emailForm">
           <label>Email<input id="emailInput" type="email" autocomplete="email" required></label>
-          <button class="primary-button save-button" type="submit">Email me a sign-in code</button>
+          <button class="primary-button save-button" type="submit">Email me a sign-in link</button>
         </form>
         <form id="codeForm" hidden>
-          <label>Code from the email<input id="codeInput" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required></label>
+          <label>Code or sign-in link from the email<input id="codeInput" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></label>
+          <p class="sync-hint">On this device you can simply open the link in the email. In an installed phone app, press and hold the link, copy it, and paste it here.</p>
           <button class="primary-button save-button" type="submit">Sign in</button>
           <button id="changeEmail" class="text-button remove-button" type="button">Use a different email</button>
         </form>

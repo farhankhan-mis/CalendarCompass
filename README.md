@@ -56,7 +56,7 @@ You need a free Supabase account. Dashboard labels change now and then; the name
 
 1. **Create a project** at supabase.com. It asks for a database password: generate one, keep it in a password manager, and never put it in this repository. The app does not use it.
 2. **Create the tables.** Open SQL Editor, paste the contents of `supabase/schema.sql`, and run it.
-3. **Make the email show a code.** Under Authentication > Emails, edit the "Magic Link" template so its body includes the code, for example: `Your Canvas Compass code is {{ .Token }}`. Without this the email only contains a link, which opens the browser and not the installed app on a phone.
+3. **Make the email show a code.** Under Authentication > Emails, edit the "Magic Link" template so its body includes the code, for example: `Your Canvas Compass code is {{ .Token }}`. Without this the email only contains a link. That still works: on a computer, open the link; in an installed phone app, copy the link from the email and paste it into the sign-in box. If Supabase does not let you edit the template (free projects using its built-in email sender may be locked), skip this step.
 4. **Allow your site.** Under Authentication > URL Configuration, set Site URL to the deployed HTTPS address and add `http://localhost:4173` to Redirect URLs for local testing.
 5. **Fill in `config.js`.** From Project Settings > API, copy the Project URL and the **publishable** key (older projects: "anon" key). These two values are meant to be public. Never use the secret / service_role key; the app refuses to start sync if it sees one.
 6. **Check it.** Run `npm start`, choose "Sync devices", sign in, then sign in on a second browser and confirm a completed assignment appears there.

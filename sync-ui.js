@@ -107,7 +107,7 @@ export function initSync({ state, persist, render }) {
       await client.sendCode(email, location.origin + location.pathname);
       pendingEmail = email;
       $('#emailForm').hidden = true; $('#codeForm').hidden = false;
-      message(`We emailed a sign-in code to ${email}. It can take a minute to arrive.`);
+      message(`We sent a sign-in email to ${email}. It can take a minute to arrive.`);
       $('#codeInput').focus();
     } catch (error) { message(explain(error)); }
   });
@@ -116,9 +116,11 @@ export function initSync({ state, persist, render }) {
     event.preventDefault();
     message('Checking…');
     try {
-      await afterSignIn(await client.verifyCode(pendingEmail, $('#codeInput').value.trim()));
+      const entry = $('#codeInput').value.trim();
+      const user = /^https?:///i.test(entry) ? await client.verifyLink(entry) : await client.verifyCode(pendingEmail, entry.replace(/s+/g, ''));
+      await afterSignIn(user);
     } catch (error) {
-      message(error instanceof ApiError && error.status !== 429 ? 'That code is wrong or has expired. Check it or request a new one.' : explain(error));
+      message(error instanceof ApiError && error.status !== 429 ? 'That code or link is wrong, already used, or expired. Request a new email and try again.' : explain(error));
     }
   });
   $('#changeEmail').addEventListener('click', () => { showEmailStep(); message(''); });

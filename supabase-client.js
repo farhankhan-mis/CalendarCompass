@@ -123,6 +123,20 @@ export function createClient({ url, key, fetch: fetchFn = (...args) => globalThi
       return session.user;
     },
 
+    /**
+     * Signs in with the link from the email, pasted as text. Used where opening the link
+     * would land in a different browser than the installed app (iPhone home-screen apps).
+     * Only the one-time token is read from the link; it is sent to this project and nowhere else.
+     */
+    async verifyLink(link) {
+      let params;
+      try { params = new URL(String(link).trim()).searchParams; } catch { params = null; }
+      const tokenHash = params?.get('token') || params?.get('token_hash');
+      if (!tokenHash) throw new ApiError('That does not look like the sign-in link from the email.', 400);
+      store(await call('/auth/v1/verify', { method: 'POST', body: { type: params.get('type') || 'magiclink', token_hash: tokenHash } }));
+      return session.user;
+    },
+
     /** Completes sign-in when the emailed link was opened instead of typing the code. */
     async completeFromHash(hash) {
       const params = new URLSearchParams(String(hash || '').replace(/^#/, ''));
