@@ -1,7 +1,7 @@
 // Bump the version whenever a cached file changes in a way that must not mix with old copies.
-const CACHE = 'canvas-compass-v5';
+const CACHE = 'canvas-compass-v6';
 const ASSETS = [
-  './', './index.html', './styles.css', './app.js', './planner.js', './ics-parser.js',
+  './', './index.html', './privacy.html', './styles.css', './app.js', './planner.js', './ics-parser.js',
   './config.js', './supabase-client.js', './sync-core.js', './sync-ui.js',
   './manifest.webmanifest', './icon.svg',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
@@ -23,9 +23,13 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
   event.respondWith(caches.open(CACHE).then(async cache => {
-    const cached = await cache.match(request, { ignoreSearch: request.mode === 'navigate' });
+    // Pages are stored without their query string, so "/?x=1" and "/" share one copy
+    // while each page (the app, the privacy page) keeps its own.
+    const page = request.mode === 'navigate';
+    const key = page ? request.url.split('#')[0].split('?')[0] : request;
+    const cached = await cache.match(key);
     const refresh = fetch(request).then(response => {
-      if (response.ok) cache.put(request.mode === 'navigate' ? './' : request, response.clone());
+      if (response.ok && !response.redirected) cache.put(key, response.clone());
       return response;
     });
     if (!cached) return refresh;

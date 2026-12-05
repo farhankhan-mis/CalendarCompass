@@ -29,6 +29,8 @@ runs the parser, planner, and sync tests.
 - `sync-core.js`: merge rules and the sync routine
 - `sync-ui.js`: sign-in dialog, status line, and sync scheduling
 - `supabase/schema.sql`: database tables and row-level security
+- `supabase/002_invites_limits_account_deletion.sql`: invite list, per-account storage cap, and account deletion
+- `privacy.html`: plain-language privacy page linked from the sync dialog
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable, offline-capable PWA
 - `serve.mjs`: local development server
 - `test-parser.mjs`, `test-planner.mjs`, `test-sync.mjs`: tests
@@ -47,7 +49,8 @@ The service worker serves the saved copy first and refreshes it in the backgroun
 - Reset data removes that browser-local copy.
 - The private Canvas calendar-feed URL is never requested, stored, or placed in source code.
 - Sync is off unless `config.js` is filled in and you sign in. When it is on, each assignment's title, course, due date, and link, plus your completion, effort, and notes, are stored in your own Supabase project. The `.ics` file and assignment descriptions are never uploaded.
-- "Delete my synced data" in the sync dialog erases the account's rows. Signing out keeps the device copy.
+- "Delete my account and synced data" in the sync dialog removes the login and everything it synced. Signing out keeps the device copy.
+- Whoever runs the Supabase project can see synced data in its dashboard. `privacy.html` tells users this in plain words.
 - A Content-Security-Policy limits network access to this site and `*.supabase.co`.
 
 ## Set up sync (optional)
@@ -56,7 +59,7 @@ You need a free Supabase account. Dashboard labels change now and then; the name
 
 1. **Create a project** at supabase.com. It asks for a database password: generate one, keep it in a password manager, and never put it in this repository. The app does not use it.
 2. **Create the tables.** Open SQL Editor, paste the contents of `supabase/schema.sql`, and run it.
-3. **Set up password sign-in.** Under Authentication > Sign In / Providers > Email, turn off "Confirm email" so creating an account sends no email. Sign-in is by email and password; nothing is emailed, so Supabase's low email sending limit does not apply and sign-in works inside an installed phone app. Once your own account exists, turn off "Allow new users to sign up" so nobody else can create one. If you forget the password, "Forgot password? Email me a sign-in link" signs you in by email (open the link on a computer, or paste it into the box in an installed phone app), after which you can set a new password in the sync dialog.
+3. **Set up password sign-in.** Under Authentication > Sign In / Providers > Email, turn off "Confirm email" so creating an account sends no email. Sign-in is by email and password; nothing is emailed, so Supabase's low email sending limit does not apply and sign-in works inside an installed phone app. To control who can create an account, see "Inviting people" below. If you forget the password, "Forgot password? Email me a sign-in link" signs you in by email (open the link on a computer, or paste it into the box in an installed phone app), after which you can set a new password in the sync dialog.
 4. **Allow your site.** Under Authentication > URL Configuration, set Site URL to the deployed HTTPS address and add `http://localhost:4173` to Redirect URLs for local testing.
 5. **Fill in `config.js`.** From Project Settings > API, copy the Project URL and the **publishable** key (older projects: "anon" key). These two values are meant to be public. Never use the secret / service_role key; the app refuses to start sync if it sees one.
 6. **Check it.** Run `npm start`, choose "Sync devices", sign in, then sign in on a second browser and confirm a completed assignment appears there.
@@ -64,6 +67,25 @@ You need a free Supabase account. Dashboard labels change now and then; the name
 To confirm the protection works, open Table Editor: every row should carry your user id, and both tables should show row-level security enabled.
 
 Limits to know: free projects pause after a period with no activity (unpause from the dashboard; the app keeps working locally meanwhile), and Supabase's built-in email sender allows only a few messages per hour.
+
+## Inviting people
+
+Sharing the app with friends and family uses an invite list, so only addresses you add can create an account.
+
+1. **Run the second SQL file.** In SQL Editor, paste the contents of `supabase/002_invites_limits_account_deletion.sql` and run it.
+2. **Switch the invite list on.** Under Authentication > Hooks, add a "Before User Created" hook of type Postgres function, schema `public`, function `canvas_compass_before_user_created`, and enable it. Until this is on, anyone can sign up.
+3. **Add people.** In Table Editor > `invited_emails`, insert a row with the person's email address in lowercase. Add your own address too. Removing a row stops new sign-ups with that address; it does not remove an existing account.
+4. **Keep sign-ups on.** "Allow new users to sign up" stays on and "Confirm email" stays off. The hook is what keeps strangers out.
+5. **Send them the site address.** They choose "Sync devices", enter their email and a password, and press "Create a new account".
+
+Things to know while there is no email-sending service:
+
+- Supabase's built-in email only reaches members of your Supabase organization, so "Forgot password?" works for you but not for the people you invite.
+- If someone you invited forgets their password, delete their user under Authentication > Users and ask them to create the account again. Their device still holds their data and uploads it after they sign in.
+- Addresses are not verified. Only invite addresses you know belong to the person.
+- Each account can hold 5000 assignments. Anyone can delete their own account from the sync dialog.
+
+Opening this to a school needs more than this: an email-sending service (for password resets and verified addresses) and the school's own IT and privacy review.
 
 ## How sync resolves conflicts
 
@@ -90,7 +112,9 @@ Stored under the `canvas-compass-v1` key; version 1 data is upgraded automatical
 ## Roadmap
 
 1. ~~Bug fixes and sync-ready data model~~ (done, version 0.2)
-2. ~~Optional sign-in and cross-device sync with Supabase~~ (done, version 0.3; needs testing against a real project)
-3. HTTPS deployment on a static host and install testing on iPhone and Android.
+2. ~~Optional sign-in and cross-device sync with Supabase~~ (done, version 0.3)
+3. ~~HTTPS deployment on GitHub Pages and iPhone install~~ (done; Android install still untested)
+4. Ready for friends and family: invite list, storage cap, account deletion, privacy page (version 0.4)
+5. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 
 Canvas calendar feeds may not include full instructions or submission status. A future Claude integration can summarize assignment details that the student deliberately provides, without exposing the private calendar URL.

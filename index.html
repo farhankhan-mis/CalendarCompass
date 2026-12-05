@@ -135,6 +135,7 @@
           <label>Password<input id="passwordInput" type="password" autocomplete="current-password" required></label>
           <button class="primary-button save-button" type="submit">Sign in</button>
           <button id="createAccount" class="text-button remove-button" type="button">Create a new account</button>
+          <p class="sync-hint">Accounts are by invitation. The person who runs this copy of Canvas Compass can see synced data as its administrator. <a href="privacy.html" target="_blank" rel="noopener">Privacy details</a></p>
           <button id="useEmailLink" class="text-button remove-button" type="button">Forgot password? Email me a sign-in link</button>
         </form>
         <form id="codeForm" hidden>
@@ -152,7 +153,8 @@
           <button class="text-button remove-button" type="submit">Save password</button>
         </form>
         <button id="signOutButton" class="text-button remove-button" type="button">Sign out</button>
-        <button id="deleteCloudButton" class="text-button remove-button" type="button">Delete my synced data</button>
+        <button id="deleteCloudButton" class="text-button remove-button" type="button">Delete my account and synced data</button>
+        <p class="sync-hint"><a href="privacy.html" target="_blank" rel="noopener">What is stored and who can see it</a></p>
       </section>
       <p id="syncMessage" class="sync-message" role="status"></p>
     </div>

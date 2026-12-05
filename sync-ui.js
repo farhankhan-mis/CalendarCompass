@@ -140,7 +140,11 @@ export function initSync({ state, persist, render }) {
       $('#passwordForm').hidden = true; $('#codeForm').hidden = false;
       message(`We sent a sign-in email to ${email}. It can take a minute to arrive.`);
       $('#codeInput').focus();
-    } catch (error) { message(explain(error)); }
+    } catch (error) {
+      message(error instanceof ApiError && error.status !== 429
+        ? 'A sign-in email could not be sent to this address. Ask the person who invited you to reset your account.'
+        : explain(error));
+    }
   });
 
   $('#codeForm').addEventListener('submit', async event => {
@@ -178,14 +182,24 @@ export function initSync({ state, persist, render }) {
     message('Signed out. Your assignments are still on this device.');
   });
   $('#deleteCloudButton').addEventListener('click', async () => {
-    if (!confirm('Delete everything stored in your sync account and sign out? Assignments on this device are kept. Other devices keep their own copies until you reset them.')) return;
+    if (!confirm('Delete your account and everything it has synced? This cannot be undone. Assignments on this device are kept. Other devices keep their own copies until you reset them.')) return;
     message('Deleting…');
     try {
-      await client.removeAll('task_meta');
-      await client.removeAll('tasks');
-      await client.signOut();
+      let accountRemoved = true;
+      try {
+        await client.deleteAccount();
+      } catch (error) {
+        // Older database without the delete-account function: erase the data and sign out.
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+        accountRemoved = false;
+        await client.removeAll('task_meta');
+        await client.removeAll('tasks');
+        await client.signOut();
+      }
       sync = emptySyncState(); saveSyncState(); refreshUi(); setStatus(LOCAL_STATUS);
-      message('Your synced data was deleted and you are signed out.');
+      message(accountRemoved
+        ? 'Your account and synced data were deleted.'
+        : 'Your synced data was deleted and you are signed out. Ask the person who runs this app to remove the login itself.');
     } catch (error) { message(explain(error)); }
   });
 

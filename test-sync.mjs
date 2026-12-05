@@ -173,7 +173,7 @@ const KEY = 'sb_publishable_test';
 
   await client.sendCode('student@example.edu', 'https://app.example/');
   assert.equal(net.requests[0].url, 'https://abc.supabase.co/auth/v1/otp?redirect_to=https%3A%2F%2Fapp.example%2F');
-  assert.deepEqual(net.requests[0].body, { email: 'student@example.edu', create_user: true });
+  assert.deepEqual(net.requests[0].body, { email: 'student@example.edu', create_user: false }, 'the email path never creates accounts');
   assert.equal(net.requests[0].headers.apikey, KEY);
   assert.equal(net.requests[0].headers.Authorization, undefined, 'no bearer token before sign-in');
 
@@ -206,6 +206,20 @@ const KEY = 'sb_publishable_test';
   await client.removeAll('tasks');
   assert.equal(net.requests.at(-1).method, 'DELETE');
   assert.ok(net.requests.at(-1).url.endsWith('/rest/v1/tasks?user_id=eq.user-1'));
+
+  {
+    // Deleting the account calls the database function and signs out locally.
+    const delStorage = memoryStorage();
+    delStorage.setItem('canvas-compass-auth', JSON.stringify({ accessToken: 'tok', refreshToken: 'r', expiresAt: 4_000_000_000, user: { id: 'u', email: 'e' } }));
+    const delNet = fakeFetch(() => ({ status: 204 }));
+    const delClient = createClient({ url: 'https://abc.supabase.co', key: KEY, fetch: delNet.fetch, storage: delStorage });
+    await delClient.deleteAccount();
+    assert.equal(delNet.requests[0].url, 'https://abc.supabase.co/rest/v1/rpc/delete_my_account');
+    assert.equal(delNet.requests[0].method, 'POST');
+    assert.equal(delNet.requests[0].headers.Authorization, 'Bearer tok');
+    assert.equal(delClient.user, null);
+    assert.equal(delStorage.getItem('canvas-compass-auth'), null);
+  }
 
   // A second client on the same storage starts signed in.
   assert.equal(createClient({ url: 'https://abc.supabase.co', key: KEY, fetch: net.fetch, storage }).user.email, 'student@example.edu');

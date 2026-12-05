@@ -134,10 +134,10 @@ export function createClient({ url, key, fetch: fetchFn = (...args) => globalThi
       return authed('/auth/v1/user', { method: 'PUT', body: { password } });
     },
 
-    /** Emails a one-time code (and sign-in link) to the address. Creates the account if new. */
+    /** Emails a one-time code (and sign-in link) to an existing account. Never creates one. */
     sendCode(email, redirectTo) {
       const query = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
-      return call(`/auth/v1/otp${query}`, { method: 'POST', body: { email, create_user: true } });
+      return call(`/auth/v1/otp${query}`, { method: 'POST', body: { email, create_user: false } });
     },
 
     async verifyCode(email, code) {
@@ -198,6 +198,12 @@ export function createClient({ url, key, fetch: fetchFn = (...args) => globalThi
       const userId = session?.user.id;
       if (!userId) throw new ApiError('Not signed in.', 401);
       return authed(`/rest/v1/${table}?user_id=eq.${userId}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+    },
+
+    /** Deletes the signed-in account itself; the database removes its rows with it. */
+    async deleteAccount() {
+      await authed('/rest/v1/rpc/delete_my_account', { method: 'POST', body: {} });
+      clear();
     }
   };
 }
