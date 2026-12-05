@@ -251,4 +251,30 @@ const KEY = 'sb_publishable_test';
   }
 }
 
+{
+  // Email and password sign-in.
+  const net = fakeFetch(request => {
+    if (request.url.endsWith('/auth/v1/signup')) return request.body.email === 'pending@example.edu' ? { json: { id: 'u', email: request.body.email } } : { json: sessionJson('t-new', 4_000_000_000) };
+    if (request.url.includes('grant_type=password')) return request.body.password === 'correct horse' ? { json: sessionJson('t-pw', 4_000_000_000) } : { status: 400, json: { msg: 'Invalid login credentials' } };
+    return { json: {} };
+  });
+  const storage = memoryStorage();
+  const client = createClient({ url: 'https://abc.supabase.co', key: KEY, fetch: net.fetch, storage });
+  await assert.rejects(client.signIn('student@example.edu', 'wrong'), error => error instanceof ApiError && error.status === 400);
+  assert.equal(client.user, null);
+  assert.equal((await client.signIn('student@example.edu', 'correct horse')).email, 'student@example.edu');
+  assert.equal(net.requests.at(-1).url, 'https://abc.supabase.co/auth/v1/token?grant_type=password');
+  assert.deepEqual(net.requests.at(-1).body, { email: 'student@example.edu', password: 'correct horse' });
+  assert.ok(!storage.getItem('canvas-compass-auth').includes('correct horse'), 'the password is never stored');
+
+  await client.setPassword('another secret');
+  assert.equal(net.requests.at(-1).method, 'PUT');
+  assert.equal(net.requests.at(-1).url, 'https://abc.supabase.co/auth/v1/user');
+  assert.equal(net.requests.at(-1).headers.Authorization, 'Bearer t-pw');
+
+  const fresh = createClient({ url: 'https://abc.supabase.co', key: KEY, fetch: net.fetch, storage: memoryStorage() });
+  assert.equal((await fresh.signUp('new@example.edu', 'long enough')).id, 'user-1');
+  await assert.rejects(fresh.signUp('pending@example.edu', 'long enough'), /email confirmation/);
+}
+
 console.log('Sync tests passed.');

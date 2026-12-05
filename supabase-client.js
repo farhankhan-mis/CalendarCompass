@@ -112,6 +112,28 @@ export function createClient({ url, key, fetch: fetchFn = (...args) => globalThi
   return {
     get user() { return session?.user || null; },
 
+    /** Signs in with email and password. No email is sent. */
+    async signIn(email, password) {
+      store(await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } }));
+      return session.user;
+    },
+
+    /** Creates an account with email and password and signs in. */
+    async signUp(email, password) {
+      const data = await call('/auth/v1/signup', { method: 'POST', body: { email, password } });
+      if (!data?.access_token) {
+        // Supabase answers without a session when it wants the address confirmed by email first.
+        throw new ApiError('The account needs email confirmation. In Supabase, turn off "Confirm email" for the Email provider, then sign in here.', 409);
+      }
+      store(data);
+      return session.user;
+    },
+
+    /** Sets or changes the password of the signed-in account. */
+    setPassword(password) {
+      return authed('/auth/v1/user', { method: 'PUT', body: { password } });
+    },
+
     /** Emails a one-time code (and sign-in link) to the address. Creates the account if new. */
     sendCode(email, redirectTo) {
       const query = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';

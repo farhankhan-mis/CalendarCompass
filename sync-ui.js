@@ -7,6 +7,7 @@ import { emptySyncState, normalizeSyncState, runSync } from './sync-core.js';
 
 const SYNC_KEY = 'canvas-compass-sync';
 const LOCAL_STATUS = 'Private · stored on this device';
+const MIN_PASSWORD = 8;
 const $ = selector => document.querySelector(selector);
 
 const DISABLED = { signedIn: () => false, localChanged() {}, async forgetDevice() {} };
@@ -52,7 +53,7 @@ export function initSync({ state, persist, render }) {
     if (user) { $('#syncEmail').textContent = user.email; $('#syncDetail').textContent = lastSyncedText(); }
   }
   function showEmailStep() {
-    $('#emailForm').hidden = false; $('#codeForm').hidden = true; $('#codeInput').value = '';
+    $('#passwordForm').hidden = false; $('#codeForm').hidden = true; $('#codeInput').value = '';
   }
 
   async function syncNow() {
@@ -99,14 +100,44 @@ export function initSync({ state, persist, render }) {
   $('#syncButton').addEventListener('click', () => { message(''); refreshUi(); $('#syncDialog').showModal(); });
   $('#syncClose').addEventListener('click', () => $('#syncDialog').close());
 
-  $('#emailForm').addEventListener('submit', async event => {
+  // Email and password: nothing is emailed, so it works inside installed phone apps
+  // and is not subject to the email sending limit.
+  $('#passwordForm').addEventListener('submit', async event => {
     event.preventDefault();
+    message('Signing in…');
+    try {
+      const user = await client.signIn($('#emailInput').value.trim(), $('#passwordInput').value);
+      $('#passwordInput').value = '';
+      await afterSignIn(user);
+    } catch (error) {
+      message(error instanceof ApiError && error.status === 400 ? 'That email or password is not right.' : explain(error));
+    }
+  });
+  $('#createAccount').addEventListener('click', async () => {
+    if (!$('#passwordForm').reportValidity()) return;
+    const password = $('#passwordInput').value;
+    if (password.length < MIN_PASSWORD) { message(`Choose a password of at least ${MIN_PASSWORD} characters.`); return; }
+    message('Creating your account…');
+    try {
+      const user = await client.signUp($('#emailInput').value.trim(), password);
+      $('#passwordInput').value = '';
+      await afterSignIn(user);
+    } catch (error) {
+      message(error instanceof ApiError && error.status === 422
+        ? 'An account with this email may already exist. Sign in, or use the emailed link below and then set a password.'
+        : explain(error));
+    }
+  });
+
+  // Fallback and password recovery: a one-time link or code by email.
+  $('#useEmailLink').addEventListener('click', async () => {
     const email = $('#emailInput').value.trim();
+    if (!email || !$('#emailInput').checkValidity()) { message('Enter your email address first.'); return; }
     message('Sending…');
     try {
       await client.sendCode(email, location.origin + location.pathname);
       pendingEmail = email;
-      $('#emailForm').hidden = true; $('#codeForm').hidden = false;
+      $('#passwordForm').hidden = true; $('#codeForm').hidden = false;
       message(`We sent a sign-in email to ${email}. It can take a minute to arrive.`);
       $('#codeInput').focus();
     } catch (error) { message(explain(error)); }
@@ -117,13 +148,27 @@ export function initSync({ state, persist, render }) {
     message('Checking…');
     try {
       const entry = $('#codeInput').value.trim();
-      const user = /^https?:///i.test(entry) ? await client.verifyLink(entry) : await client.verifyCode(pendingEmail, entry.replace(/s+/g, ''));
+      const user = entry.toLowerCase().startsWith('http')
+        ? await client.verifyLink(entry)
+        : await client.verifyCode(pendingEmail, entry.split(' ').join(''));
       await afterSignIn(user);
     } catch (error) {
       message(error instanceof ApiError && error.status !== 429 ? 'That code or link is wrong, already used, or expired. Request a new email and try again.' : explain(error));
     }
   });
   $('#changeEmail').addEventListener('click', () => { showEmailStep(); message(''); });
+
+  $('#setPasswordForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const password = $('#newPasswordInput').value;
+    if (password.length < MIN_PASSWORD) { message(`Choose a password of at least ${MIN_PASSWORD} characters.`); return; }
+    message('Saving…');
+    try {
+      await client.setPassword(password);
+      $('#newPasswordInput').value = '';
+      message('Password saved. Use it with your email to sign in on your other devices.');
+    } catch (error) { message(explain(error)); }
+  });
 
   $('#syncNow').addEventListener('click', async () => {
     message('Syncing…'); await syncNow(); message(''); $('#syncDetail').textContent = lastSyncedText();

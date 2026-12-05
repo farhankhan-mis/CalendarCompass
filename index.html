@@ -129,10 +129,13 @@
       <p class="eyebrow">OPTIONAL</p>
       <h2>Sync across devices</h2>
       <section id="syncSignedOut">
-        <p class="sync-copy">Sign in with your email to keep your phone and computer in step. Titles, courses, due dates, links, completion, effort and notes are saved to your private account. The Canvas file and assignment descriptions never leave this device. Without signing in, everything stays here as before.</p>
-        <form id="emailForm">
-          <label>Email<input id="emailInput" type="email" autocomplete="email" required></label>
-          <button class="primary-button save-button" type="submit">Email me a sign-in link</button>
+        <p class="sync-copy">Sign in to keep your phone and computer in step. Titles, courses, due dates, links, completion, effort and notes are saved to your private account. The Canvas file and assignment descriptions never leave this device. Without signing in, everything stays here as before.</p>
+        <form id="passwordForm">
+          <label>Email<input id="emailInput" type="email" autocomplete="username" required></label>
+          <label>Password<input id="passwordInput" type="password" autocomplete="current-password" required></label>
+          <button class="primary-button save-button" type="submit">Sign in</button>
+          <button id="createAccount" class="text-button remove-button" type="button">Create a new account</button>
+          <button id="useEmailLink" class="text-button remove-button" type="button">Forgot password? Email me a sign-in link</button>
         </form>
         <form id="codeForm" hidden>
           <label>Code or sign-in link from the email<input id="codeInput" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></label>
@@ -144,6 +147,10 @@
       <section id="syncSignedIn" hidden>
         <p class="sync-copy">Signed in as <strong id="syncEmail"></strong><br><span id="syncDetail"></span></p>
         <button id="syncNow" class="primary-button save-button" type="button">Sync now</button>
+        <form id="setPasswordForm">
+          <label>Set or change your password<input id="newPasswordInput" type="password" autocomplete="new-password" minlength="8" required></label>
+          <button class="text-button remove-button" type="submit">Save password</button>
+        </form>
         <button id="signOutButton" class="text-button remove-button" type="button">Sign out</button>
         <button id="deleteCloudButton" class="text-button remove-button" type="button">Delete my synced data</button>
       </section>
