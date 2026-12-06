@@ -1,8 +1,8 @@
-# Canvas Compass
+# Calendar Compass
 
 [![Tests](https://github.com/farhankhan-mis/canvas-compass/actions/workflows/test.yml/badge.svg)](https://github.com/farhankhan-mis/canvas-compass/actions/workflows/test.yml)
 
-A private, browser-based schoolwork planner that imports a Canvas LMS `.ics` calendar export. **[Open the app](https://farhankhan-mis.github.io/canvas-compass/)**
+A private, browser-based planner for schoolwork and everyday life. It imports Canvas LMS `.ics` calendar exports and lets you add anything else by hand. (The project began as Canvas Compass, which is why the repository keeps that name.) **[Open the app](https://farhankhan-mis.github.io/canvas-compass/)**
 
 Every push runs the automated tests on GitHub; the badge above shows whether the latest version passes.
 
@@ -37,13 +37,14 @@ runs the parser, planner, and sync tests.
 - `supabase/003_two_step_sign_in.sql`: makes the database require the authenticator code for accounts that switched two-step sign-in on
 - `supabase/004_calendar_source.sql`: lets the list of imported files sync between devices
 - `supabase/005_time_tracking.sql`: lets time taken and finish times sync between devices
+- `supabase/006_sections_and_feedback.sql`: the Canvas/Life section of each item, and the feedback table
 - `insights.js`: the numbers behind the Insights tab
 - `reminders.js`: builds the calendar file of deadline alerts
 - `password-check.js`: rules for new passwords, including the leaked-password check
 - `privacy.html`: plain-language privacy page linked from the sync dialog
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable, offline-capable PWA
 - `serve.mjs`: local development server
-- `test-parser.mjs`, `test-planner.mjs`, `test-sync.mjs`, `test-insights.mjs`: tests, run on every push by `.github/workflows/test.yml`
+- `test-parser.mjs`, `test-planner.mjs`, `test-sync.mjs`, `test-insights.mjs`, `test-sections.mjs`: tests, run on every push by `.github/workflows/test.yml`
 
 ## Phone access
 
@@ -117,13 +118,23 @@ where user_id = (select id from auth.users where email = 'their@email.example');
 
 Each assignment, and each assignment's completion/effort/notes, is merged separately. The most recently changed copy wins, judged by the device clock at the time of the change, and the database refuses to replace a newer row with an older one. Changes made offline are uploaded on the next launch or when the connection returns.
 
-## Tabs
+## Sections and tabs
 
-- **Today:** the next move, the week's plan, and course totals.
-- **Insights:** completed work per week, on-time rate, streak, time by course, and how estimates compared with reality.
-- **Assignments:** the full list with search and filters.
-- **Calendars:** add a Canvas file and see each import. Removing an import removes the assignments it brought in, and Restore brings them back. Imports are identified only by when they were added; the file name is never kept, because a Canvas download can carry the private feed token in its name. Run `supabase/004_calendar_source.sql` once so the list matches on every device; until then sync works as before and each device only knows its own imports.
-- **Settings:** sync and account, default study time, theme, celebration effects, the "how long did it take?" prompt, deadline reminders, install, and erasing the device copy. Settings stay on the device.
+The app has two sections. **Canvas Compass** is schoolwork, filled from Canvas calendar files. **Life Compass** is everything else, added by hand. Either can be switched off in Settings (a non-student can hide Canvas Compass); nothing is deleted.
+
+- **Overview:** one plan across every section that is switched on, and a card leading into each.
+- **Canvas:** Plan, Assignments, and Calendars. Removing an imported file removes the assignments it brought in, and Restore brings them back. Imports are identified only by when they were added; the file name is never kept, because a Canvas download can carry the private feed token in its name.
+- **Life:** Plan and Items. "Add item" takes a name, a list (Home, Car, Bills…), an optional date and time, and how long it will take. Items without a date are listed but not scheduled.
+- **Insights:** completed work per week, on-time rate, streak, time by course or list, and how estimates compared with reality, for everything or one section.
+- **Settings:** sync and account, which screen opens first, which sections show, time per day, theme, celebration effects, the "how long did it take?" prompt, deadline reminders, the introduction, feedback, install, and erasing the device copy. Settings stay on the device.
+
+A five-screen introduction opens on first use, can be skipped, and can be replayed from Settings.
+
+## Feedback
+
+Settings → Send feedback saves a 1–5 rating, a type (problem, idea, praise) and a message to the `feedback` table. It requires sign-in, is limited to five messages per person per day, and can only be read in the Supabase dashboard (Table Editor → feedback); the app can add rows but never read them. Run `supabase/006_sections_and_feedback.sql` once to switch it on.
+
+Until that file is run, sync keeps working for schoolwork, and items added in Life Compass wait on the device where they were made rather than risk reaching other devices mislabelled as schoolwork.
 
 ## The week plan
 
@@ -139,11 +150,11 @@ Settings → Deadline reminders writes your open deadlines to a calendar file wi
 
 Built toward WCAG 2.1 AA: a skip link, focus moved to the page heading on every tab change, visible focus rings, text alternatives for every chart value, status messages announced to screen readers, 44-pixel tap targets on the controls used most, reduced-motion support, and light and dark themes. Not yet audited with a screen reader by a person who relies on one.
 
-## Saved data format (version 3)
+## Saved data format (version 4)
 
 Stored under the `canvas-compass-v1` key; older data is upgraded automatically on load.
 
-- `tasks[]`: `uid`, `title`, `course`, `description`, `url`, `due`, `source`, `updatedAt`, `deleted`
+- `tasks[]`: `uid`, `title`, `course` (the course, or the list for a Life item), `description`, `url`, `due`, `section` (`canvas` or `life`), `source`, `updatedAt`, `deleted`. An item with no date carries the far-future date `9999-12-31`.
 - `meta[uid]`: `completed`, `effort`, `notes`, `actual` (minutes it really took), `completedAt`, `updatedAt`
 
 `updatedAt` changes only when a record's content changes, and removing an assignment sets `deleted` instead of erasing it. Both exist so that two devices can later merge their copies record by record, newest change winning.
@@ -167,6 +178,8 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
 5. ~~Stronger passwords, two-step sign-in, sign out everywhere, new look, check-off effects~~ (version 0.5)
 6. ~~Tabs (Today, Assignments, Calendars, Settings) and removing a calendar added by mistake~~ (version 0.6)
 7. ~~Week planner with overload warnings and learned estimates, Insights tab, deadline reminders, accessibility pass, tests on every push~~ (version 0.7)
-8. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
+8. ~~Calendar Compass: Canvas and Life sections, overview, adding items by hand, introduction, feedback form~~ (version 0.8)
+9. Next: plain-words adding, repeats and starter lists (0.9); events and clash warnings (1.0); importing other calendars and pasted lists (1.1); public-ready polish (1.2)
+10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 
 Canvas calendar feeds may not include full instructions or submission status. A future Claude integration can summarize assignment details that the student deliberately provides, without exposing the private calendar URL.

@@ -1,7 +1,7 @@
 import { parseIcs } from './ics-parser.js';
 import {
-  DAY_MS, buildWeekPlan, daysUntil, effortOf, isPastDue, learnFactors, listCalendars, mergeImport, migrateState,
-  rankByPriority, safeUrl, setCalendarDeleted, setDeleted, updateMeta,
+  DAY_MS, addItem, buildWeekPlan, daysUntil, editItem, effortOf, hasDate, isPastDue, learnFactors, listCalendars,
+  mergeImport, migrateState, rankByPriority, safeUrl, setCalendarDeleted, setDeleted, updateMeta,
   isComplete as metaComplete, isOverdue as taskOverdue
 } from './planner.js';
 import { initSync } from './sync-ui.js';
@@ -10,7 +10,13 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const VIEWS = ['today', 'assignments', 'insights', 'calendars', 'settings'];
+const APP_VERSION = '0.8.0';
+// Each main tab and the pages inside it; the first page is the one a bare link opens.
+const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items'], insights: ['home'], settings: ['home'] };
+// Links saved before the app had sections still land somewhere sensible.
+const OLD_LINKS = { today: 'canvas', assignments: 'canvas/assignments', calendars: 'canvas/calendars' };
+const NAMES = { overview: 'Overview', canvas: 'Canvas Compass', life: 'Life Compass', insights: 'Insights', settings: 'Settings' };
+const WORDS = { canvas: 'assignment', life: 'item', all: 'item' };
 const TIME_CHOICES = [15, 30, 45, 60, 90, 120, 180, 240];
 const COLORS = ['#c4432a', '#1f7a63', '#3b6fb0', '#b28026', '#8a57a8', '#5f7d2e'];
 const CHEERS = ['Done.', 'Checked off.', 'One less thing.', 'Nice work.', 'Off the list.'];
@@ -43,7 +49,12 @@ function loadPrefs() {
     effects: saved.effects !== false,
     askTime: saved.askTime !== false,
     lead: ['evening', 'day', 'hours'].includes(saved.lead) ? saved.lead : 'evening',
-    minutes: [60, 120, 180, 240, 360].includes(saved.minutes) ? saved.minutes : 120
+    minutes: [60, 120, 180, 240, 360].includes(saved.minutes) ? saved.minutes : 120,
+    openOn: ['canvas', 'life'].includes(saved.openOn) ? saved.openOn : 'overview',
+    // A section can be hidden, but never both.
+    showCanvas: saved.showCanvas !== false || saved.showLife === false,
+    showLife: saved.showLife !== false,
+    introSeen: saved.introSeen === true
   };
 }
 function savePrefs() {
@@ -55,7 +66,11 @@ function applyTheme() {
 }
 const calm = () => reducedMotion.matches || !prefs.effects;
 
-function activeTasks() { return state.tasks.filter(task => !task.deleted); }
+const shown = section => (section === 'canvas' ? prefs.showCanvas : prefs.showLife);
+function activeTasks() { return state.tasks.filter(task => !task.deleted && shown(task.section)); }
+/** Tasks for one plan: 'canvas', 'life', or 'all' (every section that is switched on). */
+function scoped(scope) { return activeTasks().filter(task => scope === 'all' || task.section === scope); }
+let planMinutes = prefs.minutes;
 function isComplete(task) { return metaComplete(state.meta, task.uid); }
 function effort(task) { return effortOf(state.meta, task.uid); }
 function isOverdue(task) { return taskOverdue(task, state.meta); }
@@ -64,12 +79,15 @@ function courseColor(course) {
   return COLORS[courses.indexOf(course) % COLORS.length];
 }
 function formatDue(task) {
+  if (!hasDate(task)) return 'No date';
   const d = new Date(task.due);
   const days = daysUntil(task.due);
-  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  // An item given a date but no time is due by the end of that day: show the day alone.
+  const allDay = task.section === 'life' && d.getHours() === 23 && d.getMinutes() === 59;
+  const time = allDay ? '' : ` · ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   if (days < 0) return `${-days} day${days === -1 ? '' : 's'} overdue`;
-  if (days === 0) return isPastDue(task.due) ? `Was due today · ${time}` : `Today · ${time}`;
-  if (days === 1) return `Tomorrow · ${time}`;
+  if (days === 0) return isPastDue(task.due) ? `Was due today${time}` : `Today${time}`;
+  if (days === 1) return `Tomorrow${time}`;
   return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 }
 function escapeHtml(value = '') {
@@ -78,77 +96,133 @@ function escapeHtml(value = '') {
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 // --- Tabs -------------------------------------------------------------------------
-function showView(name) {
-  for (const view of document.querySelectorAll('[data-view]')) view.hidden = view.dataset.view !== name;
-  for (const tab of document.querySelectorAll('[data-tab]')) {
-    if (tab.dataset.tab === name) tab.setAttribute('aria-current', 'page');
-    else tab.removeAttribute('aria-current');
-  }
+function currentRoute() {
+  const raw = location.hash.slice(1);
+  let [view, page] = (OLD_LINKS[raw] || raw || prefs.openOn).split('/');
+  if (!ROUTES[view] || ((view === 'canvas' || view === 'life') && !shown(view))) view = 'overview';
+  if (!ROUTES[view].includes(page)) page = ROUTES[view][0];
+  return { view, page };
 }
-let firstRoute = true;
+function showView({ view, page }) {
+  for (const el of document.querySelectorAll('[data-view]')) el.hidden = el.dataset.view !== view;
+  for (const el of document.querySelectorAll(`[data-view="${view}"] [data-sub]`)) el.hidden = el.dataset.sub !== page;
+  const mark = (el, on) => (on ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current'));
+  for (const tab of document.querySelectorAll('[data-tab]')) mark(tab, tab.dataset.tab === view);
+  for (const tab of document.querySelectorAll('[data-subtab]')) mark(tab, tab.dataset.subtab === `${view}/${page}`);
+}
+let lastRoute = '';
 function route() {
-  const requested = location.hash.slice(1);
-  const name = VIEWS.includes(requested) ? requested : 'today';
-  showView(name);
-  scrollTo(0, 0);
-  document.title = name === 'today' ? 'Canvas Compass' : `${name[0].toUpperCase()}${name.slice(1)} · Canvas Compass`;
+  const next = currentRoute();
+  showView(next);
+  const key = `${next.view}/${next.page}`;
+  document.title = next.view === 'overview' ? 'Calendar Compass' : `${NAMES[next.view]} · Calendar Compass`;
+  if (key === lastRoute) return;
   // Tell keyboard and screen-reader users the page changed by moving focus to its heading.
-  if (!firstRoute) {
-    const heading = document.querySelector(`[data-view="${name}"] h1`);
+  if (lastRoute) {
+    scrollTo(0, 0);
+    const heading = document.querySelector(`[data-view="${next.view}"] h1`);
     if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
   }
-  firstRoute = false;
+  lastRoute = key;
+}
+/** Hides the tabs, cards and choices of a section that is switched off. */
+function applySections() {
+  for (const section of ['canvas', 'life']) {
+    const on = shown(section);
+    document.querySelector(`[data-tab="${section}"]`).hidden = !on;
+    document.querySelector(`[data-section-card="${section}"]`).hidden = !on;
+    for (const option of document.querySelectorAll(`#openOnSelect option[value="${section}"], #insightScope option[value="${section}"]`)) {
+      option.hidden = !on; option.disabled = !on;
+    }
+  }
+  const both = prefs.showCanvas && prefs.showLife;
+  $('#insightScopeField').hidden = !both;
+  if (!both) $('#insightScope').value = 'all';
 }
 const hours = minutes => (minutes < 60 ? `${minutes}m` : `${Math.round(minutes / 6) / 10}h`);
 
 // --- Drawing ----------------------------------------------------------------------
 function render() {
-  const tasks = activeTasks();
-  const hasTasks = tasks.length > 0;
-  $('#dashboard').hidden = !hasTasks;
-  $('#importPanel').hidden = hasTasks;
-  renderAssignments();
+  applySections();
+  route();
+  $('#welcome').hidden = scoped('all').length > 0;
+  $('#importPanel').hidden = scoped('canvas').length > 0;
+  $('#lifeEmpty').hidden = scoped('life').length > 0;
+  for (const scope of ['all', 'canvas', 'life']) renderPlan(scope);
+  renderList('canvas');
+  renderList('life');
   renderCalendars();
   renderInsights();
-  if (!hasTasks) return;
+  $('#listNames').innerHTML = [...new Set(state.tasks.filter(task => task.section === 'life').map(task => task.course))].sort()
+    .map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
+}
+
+const TIME_OPTIONS = [[60, '1 hour'], [120, '2 hours'], [180, '3 hours'], [240, '4 hours'], [360, '6 hours']];
+/** One plan: the numbers, the next move, the week, and what it is made of. */
+function renderPlan(scope) {
+  const root = $(`#plan${scope[0].toUpperCase()}${scope.slice(1)}`);
+  const tasks = scoped(scope);
+  root.hidden = !tasks.length;
+  if (!tasks.length) { root.innerHTML = ''; return; }
 
   const now = Date.now(), nextWeek = now + 7 * DAY_MS;
   const open = tasks.filter(task => !isComplete(task));
-  $('#weekCount').textContent = open.filter(task => +new Date(task.due) >= now && +new Date(task.due) <= nextWeek).length;
-  $('#overdueCount').textContent = open.filter(isOverdue).length;
-  const completed = tasks.filter(isComplete).length;
-  $('#completedCount').textContent = completed;
-  $('#progressBar').style.width = `${Math.round((completed / tasks.length) * 100)}%`;
-  const minutes = open.filter(t => +new Date(t.due) <= nextWeek).reduce((sum, task) => sum + effort(task), 0);
-  $('#workload').textContent = minutes < 60 ? `${minutes}m` : `${Math.round(minutes / 6) / 10}h`;
-  renderNextMove(open);
-  renderWeek(open);
-  renderCourses(tasks);
+  const dueSoon = open.filter(task => +new Date(task.due) <= nextWeek);
+  const completed = tasks.length - open.length;
+  const action = scope === 'canvas' ? '<label class="text-button" for="fileInput">Import updated file</label>'
+    : scope === 'life' ? '<button class="text-button" type="button" data-add-item>Add item</button>' : '';
+  root.innerHTML = `
+    <div class="summary-grid">
+      <article class="summary-card"><span>Due in 7 days</span><strong>${dueSoon.filter(task => +new Date(task.due) >= now).length}</strong></article>
+      <article class="summary-card"><span>Workload</span><strong>${hours(dueSoon.reduce((sum, task) => sum + effort(task), 0))}</strong></article>
+      <article class="summary-card good">
+        <span>Completed</span><strong class="completed-count">${completed}</strong>
+        <div class="progress" role="img" aria-label="${Math.round((completed / tasks.length) * 100)} percent completed"><i style="width:${Math.round((completed / tasks.length) * 100)}%"></i></div>
+      </article>
+      <article class="summary-card warning"><span>Overdue</span><strong>${open.filter(isOverdue).length}</strong></article>
+    </div>
+    <div class="workspace-grid">
+      <section class="panel focus-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Smart priority</p><h2>Your next move</h2></div>
+          ${action}
+        </div>
+        <div class="next-move">${nextMoveHtml(open, scope)}</div>
+        <div class="plan-settings">
+          <label>Time per day
+            <select class="time-select">${TIME_OPTIONS.map(([value, label]) => `<option value="${value}" ${value === planMinutes ? 'selected' : ''}>${label}</option>`).join('')}</select>
+          </label>
+        </div>
+        ${weekHtml(open, scope)}
+      </section>
+      <aside class="panel course-panel">${scope === 'all' ? sectionsHtml() : groupsHtml(tasks, scope)}</aside>
+    </div>`;
 }
 
-function renderNextMove(open) {
+function nextMoveHtml(open, scope) {
   const next = rankByPriority(open, state.meta)[0];
-  if (!next) {
-    $('#nextMove').innerHTML = '<div class="empty-state"><strong>You’re caught up.</strong><p>No open assignments. Nicely done.</p></div>';
-    return;
-  }
+  if (!next) return `<div class="empty-state"><strong>You’re caught up.</strong><p>Nothing open${scope === 'all' ? '' : ' in this section'}. Nicely done.</p></div>`;
   const url = safeUrl(next.url);
-  $('#nextMove').innerHTML = `
+  const reason = isOverdue(next) ? 'This is overdue, so it gets first priority.'
+    : !hasDate(next) ? 'Nothing with a date is waiting, so this is a good one to clear.'
+    : daysUntil(next.due) <= 1 ? 'The deadline is close—make progress on this first.'
+    : 'This has the strongest mix of urgency and estimated effort.';
+  return `
     <div class="course-pill" style="--course:${courseColor(next.course)}">${escapeHtml(next.course)}</div>
     <h3>${escapeHtml(next.title)}</h3>
     <p class="due ${isOverdue(next) ? 'late' : ''}">${formatDue(next)} · about ${effort(next)} min</p>
-    <p class="reason">${isOverdue(next) ? 'This is overdue, so it gets first priority.' : daysUntil(next.due) <= 1 ? 'The deadline is close—make progress on this first.' : 'This has the strongest mix of urgency and estimated effort.'}</p>
+    <p class="reason">${reason}</p>
     <div class="task-actions">
       ${url ? `<a class="secondary-button" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open in Canvas</a>` : ''}
       <button class="primary-button complete-action" data-uid="${escapeHtml(next.uid)}">Mark complete</button>
     </div>`;
 }
 
-function renderWeek(open) {
+function weekHtml(open, scope) {
   const factors = learnFactors(state.tasks, state.meta);
-  const plan = buildWeekPlan(open, state.meta, Number($('#availableTime').value), Date.now(), factors);
+  const plan = buildWeekPlan(open, state.meta, planMinutes, Date.now(), factors);
   const dayName = (iso, index) => index === 0 ? 'Today' : index === 1 ? 'Tomorrow' : new Date(iso).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
-  $('#weekPlan').innerHTML = plan.days.map((day, index) => {
+  const days = plan.days.map((day, index) => {
     if (!day.items.length && index > 0) return '';
     const rows = day.items.map(({ task, minutes, late }) =>
       `<div class="plan-row"><span class="plan-dot" style="--course:${courseColor(task.course)}"></span><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.course)}${late ? ' · <span class="late">after its deadline</span>' : ''}</small></div><b>${minutes} min</b></div>`
@@ -156,19 +230,42 @@ function renderWeek(open) {
     return `<h3>${dayName(day.date, index)}<span>${hours(day.planned)} of ${hours(day.capacity)}</span></h3>${rows || '<p class="plan-free">Nothing planned. Enjoy it, or get ahead.</p>'}`;
   }).join('');
 
-  const overload = $('#overload');
-  overload.hidden = !plan.overloaded;
+  let overload = '';
   if (plan.overloaded) {
     const names = plan.atRisk.slice(0, 3).map(item => `${escapeHtml(item.task.title)} (${hours(item.shortBy)} short)`).join(', ');
-    overload.innerHTML = `<strong>This week is overloaded.</strong> ${plural(plan.atRisk.length, 'assignment')} will not fit before the deadline at this pace: ${names}${plan.atRisk.length > 3 ? ', and more' : ''}. Add study time per day, or start with those.`;
+    overload = `<div class="overload" role="status"><strong>This week is overloaded.</strong> ${plural(plan.atRisk.length, WORDS[scope])} will not fit before the deadline at this pace: ${names}${plan.atRisk.length > 3 ? ', and more' : ''}. Add time per day, or start with those.</div>`;
   }
-  const note = $('#learnedNote');
-  const learned = Object.entries(factors.courses).filter(([, factor]) => Math.abs(factor - 1) >= 0.1);
+  const undated = open.filter(task => !hasDate(task)).length;
+  const learned = Object.entries(factors.courses).filter(([name, factor]) => Math.abs(factor - 1) >= 0.1 && open.some(task => task.course === name));
   const times = factor => `${Math.round(factor * 10) / 10}×`;
-  const parts = learned.map(([course, factor]) => `${course} takes about ${times(factor)} your estimates`);
-  if (Math.abs(factors.overall - 1) >= 0.1) parts.push(`${learned.length ? 'everything else' : 'your work'} takes about ${times(factors.overall)}${learned.length ? '' : ' your estimates'}`);
-  note.hidden = !parts.length;
-  if (parts.length) note.textContent = `Minutes above are adjusted from the times you recorded: ${parts.join('; ')}.`;
+  const parts = learned.map(([course, factor]) => `${escapeHtml(course)} takes about ${times(factor)} your estimates`);
+  for (const section of scope === 'all' ? ['canvas', 'life'] : [scope]) {
+    const factor = factors.sections[section] ?? 1;
+    if (Math.abs(factor - 1) >= 0.1 && open.some(task => task.section === section)) parts.push(`${section === 'canvas' ? 'other schoolwork' : 'other everyday items'} ${section === 'canvas' ? 'takes' : 'take'} about ${times(factor)} your estimates`);
+  }
+  const notes = [
+    undated ? `${plural(undated, 'item')} without a date ${undated === 1 ? 'is' : 'are'} not scheduled here; find ${undated === 1 ? 'it' : 'them'} under Items.` : '',
+    parts.length ? `Minutes above are adjusted from the times you recorded: ${parts.join('; ')}.` : ''
+  ].filter(Boolean).map(text => `<p class="view-copy plan-note">${text}</p>`).join('');
+  return `${overload}<div class="daily-plan">${days}</div>${notes}`;
+}
+
+/** Overview only: a card for each section, leading into it. */
+function sectionsHtml() {
+  const card = section => {
+    if (!shown(section)) return '';
+    const tasks = scoped(section), open = tasks.filter(task => !isComplete(task));
+    const next = rankByPriority(open, state.meta)[0];
+    const detail = !tasks.length ? (section === 'canvas' ? 'Add your Canvas file to begin.' : 'Add your first item to begin.')
+      : next ? `Next: ${escapeHtml(next.title)}` : 'All caught up.';
+    return `<a class="section-card" href="#${section}">
+      <span class="eyebrow">${NAMES[section]}</span>
+      <strong>${open.length} open</strong>
+      <small>${detail}</small>
+      <span class="section-go" aria-hidden="true">Open →</span>
+    </a>`;
+  };
+  return `<div class="panel-heading"><div><p class="eyebrow">Focus on one</p><h2>Sections</h2></div></div>${card('canvas')}${card('life')}`;
 }
 
 // Bars drawn with plain elements: every value is also written out as text.
@@ -182,11 +279,12 @@ function bars(rows) {
     </li>`).join('')}</ul>`;
 }
 function renderInsights() {
-  const done = finished(state.tasks, state.meta);
-  const rate = onTimeRate(state.tasks, state.meta);
-  const accuracy = estimateAccuracy(state.tasks, state.meta);
+  const all = scoped($('#insightScope').value);
+  const done = finished(all, state.meta);
+  const rate = onTimeRate(all, state.meta);
+  const accuracy = estimateAccuracy(all, state.meta);
   const totals = accuracy.reduce((sum, row) => ({ estimate: sum.estimate + row.estimate, actual: sum.actual + row.actual }), { estimate: 0, actual: 0 });
-  const days = streak(state.tasks, state.meta);
+  const days = streak(all, state.meta);
   const stat = (label, value, tone = '') => `<article class="summary-card ${tone}"><span>${label}</span><strong>${value}</strong></article>`;
   $('#insightStats').innerHTML =
     stat('Completed', done.length, 'good') +
@@ -194,54 +292,61 @@ function renderInsights() {
     stat('Day streak', days) +
     stat('Actual vs estimate', totals.estimate ? `${Math.round((totals.actual / totals.estimate) * 10) / 10}×` : '–');
 
-  const weeks = weeklyCompletions(state.tasks, state.meta);
+  const weeks = weeklyCompletions(all, state.meta);
   $('#chartWeeks').innerHTML = weeks.some(week => week.count)
-    ? `<ol class="columns" aria-label="Assignments finished per week">${weeks.map(week => {
+    ? `<ol class="columns" aria-label="Finished per week">${weeks.map(week => {
         const max = Math.max(1, ...weeks.map(item => item.count));
         const label = new Date(week.start).toLocaleDateString([], { month: 'short', day: 'numeric' });
         return `<li aria-label="Week of ${label}: ${week.count} finished"><b>${week.count || ''}</b><i style="height:${Math.round((week.count / max) * 100)}%"></i><span>${label}</span></li>`;
       }).join('')}</ol>`
-    : '<div class="empty-state"><p>Finish an assignment and this chart starts filling in.</p></div>';
+    : '<div class="empty-state"><p>Finish something and this chart starts filling in.</p></div>';
 
-  const courses = courseTime(state.tasks, state.meta);
+  const courses = courseTime(all, state.meta);
   $('#chartCourses').innerHTML = courses.length
     ? bars(courses.map(row => ({ label: row.course, value: row.doneMinutes + row.openMinutes, second: row.doneMinutes, text: `${hours(row.doneMinutes)} done · ${hours(row.openMinutes)} open` }))) +
       '<p class="legend"><i class="second"></i> finished <i></i> still open</p>'
-    : '<div class="empty-state"><p>Add a Canvas file to see where your time goes.</p></div>';
+    : '<div class="empty-state"><p>Add something to see where your time goes.</p></div>';
 
   $('#chartAccuracy').innerHTML = accuracy.length
     ? bars(accuracy.map(row => ({ label: row.course, value: Math.max(row.estimate, row.actual), second: Math.min(row.estimate, row.actual), text: `planned ${hours(row.estimate)}, took ${hours(row.actual)} (${Math.round(row.ratio * 10) / 10}×)` })))
     : '<div class="empty-state"><p>Nothing recorded yet. When you tick something off, tell the app how long it took.</p></div>';
 }
 
-function renderCourses(tasks) {
+function groupsHtml(tasks, scope) {
   const grouped = tasks.reduce((acc, t) => ((acc[t.course] ||= []).push(t), acc), {});
-  $('#courseList').innerHTML = Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b)).map(([course, items]) => {
+  const rows = Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b)).map(([course, items]) => {
     const open = items.filter(t => !isComplete(t)).length;
     return `<div class="course-row"><span style="--course:${courseColor(course)}"></span><div><strong>${escapeHtml(course)}</strong><small>${open} open · ${items.length} total</small></div></div>`;
   }).join('');
+  return `<div class="panel-heading"><div><p class="eyebrow">At a glance</p><h2>${scope === 'canvas' ? 'Courses' : 'Lists'}</h2></div></div><div class="course-list">${rows}</div>`;
 }
 
-function renderAssignments() {
-  if (!state.tasks.length) {
-    $('#assignmentList').innerHTML = '<div class="empty-state"><strong>Nothing here yet.</strong><p>Add your Canvas file on the <a href="#calendars">Calendars</a> tab.</p></div>';
+function renderList(section) {
+  const word = WORDS[section];
+  const mine = state.tasks.filter(task => task.section === section);
+  const list = $(`#${section}List`);
+  if (!mine.length) {
+    list.innerHTML = section === 'canvas'
+      ? '<div class="empty-state"><strong>Nothing here yet.</strong><p>Add your Canvas file on the <a href="#canvas/calendars">Calendars</a> page.</p></div>'
+      : '<div class="empty-state"><strong>Nothing here yet.</strong><p>Use “Add item” above to start your first list.</p></div>';
     return;
   }
-  const query = $('#searchInput').value.toLowerCase();
-  const filter = $('#statusFilter').value;
-  const tasks = state.tasks.filter(task => {
+  const query = $(`#${section}Search`).value.toLowerCase();
+  const filter = $(`#${section}Filter`).value;
+  const tasks = mine.filter(task => {
     if (task.deleted !== (filter === 'removed')) return false;
     const matchesText = `${task.title} ${task.course}`.toLowerCase().includes(query);
     const matchesStatus = filter === 'all' || filter === 'removed' || (filter === 'completed' && isComplete(task)) || (filter === 'overdue' && isOverdue(task)) || (filter === 'open' && !isComplete(task));
     return matchesText && matchesStatus;
   });
-  const finishedCount = state.tasks.filter(task => !task.deleted && isComplete(task)).length;
+  const finishedCount = mine.filter(task => !task.deleted && isComplete(task)).length;
   const hint = filter === 'completed' && tasks.length
     ? '<p class="list-note">Ticked the wrong one? Tap its green tick to put it back on your list.</p>'
     : filter === 'open' && finishedCount && !query
-      ? `<p class="list-note"><button type="button" class="link-button" data-show="completed">Show ${plural(finishedCount, 'completed assignment')}</button></p>`
+      ? `<p class="list-note"><button type="button" class="link-button" data-show="completed" data-show-in="${section}">Show ${plural(finishedCount, `completed ${word}`)}</button></p>`
       : '';
-  $('#assignmentList').innerHTML = (filter === 'completed' ? hint : '') + (tasks.length ? tasks.map(task => `
+  const when = task => task.deleted ? 'Removed' : isComplete(task) ? 'Done' : formatDue(task);
+  list.innerHTML = (filter === 'completed' ? hint : '') + (tasks.length ? tasks.map(task => `
     <article class="assignment-row ${isComplete(task) || task.deleted ? 'done' : ''}">
       <button class="check-button" data-complete="${escapeHtml(task.uid)}" ${task.deleted ? 'disabled' : ''} aria-label="${isComplete(task) ? 'Reopen' : 'Complete'} ${escapeHtml(task.title)}">${isComplete(task) ? '✓' : ''}</button>
       <div class="assignment-main" data-edit="${escapeHtml(task.uid)}" role="button" tabindex="0">
@@ -249,8 +354,8 @@ function renderAssignments() {
         <strong>${escapeHtml(task.title)}</strong>
         <small>${effort(task)} min${state.meta[task.uid]?.notes ? ' · Notes added' : ''}</small>
       </div>
-      <div class="assignment-due ${!task.deleted && isOverdue(task) ? 'late' : ''}">${task.deleted ? 'Removed' : formatDue(task)}</div>
-    </article>`).join('') : '<div class="empty-state"><strong>No assignments found.</strong><p>Try a different filter or search.</p></div>') + (filter === 'open' ? hint : '');
+      <div class="assignment-due ${!task.deleted && isOverdue(task) ? 'late' : ''}">${when(task)}</div>
+    </article>`).join('') : `<div class="empty-state"><strong>No ${word}s found.</strong><p>Try a different filter or search.</p></div>`) + (filter === 'open' ? hint : '');
 }
 
 function renderCalendars() {
@@ -288,7 +393,7 @@ async function importFile(file) {
   if (result.added) parts.push(`Added ${plural(result.added, 'assignment')}.`);
   if (result.updated) parts.push(`Updated ${result.updated}.`);
   if (!result.added && !result.updated) parts.push('Already up to date.');
-  if (result.stillRemoved) parts.push(`${result.stillRemoved} stay removed; restore them on the Calendars tab.`);
+  if (result.stillRemoved) parts.push(`${result.stillRemoved} stay removed; restore them on the Calendars page.`);
   toast(parts.join(' '));
 }
 
@@ -373,10 +478,7 @@ function toggleComplete(uid, source) {
   clearTimeout(renderTimer);
   renderTimer = setTimeout(() => {
     render();
-    if (animate) {
-      const count = $('#completedCount');
-      count.classList.remove('bump'); void count.offsetWidth; count.classList.add('bump');
-    }
+    if (animate) for (const count of document.querySelectorAll('.completed-count')) count.classList.add('bump');
   }, animate ? 620 : 0);
 }
 // After finishing something: one tap to record how long it really took.
@@ -398,13 +500,13 @@ function recordTime(uid, minutes) {
 }
 
 async function exportReminders() {
-  const open = activeTasks().filter(task => !isComplete(task) && !isPastDue(task.due));
+  const open = activeTasks().filter(task => !isComplete(task) && hasDate(task) && !isPastDue(task.due));
   if (!open.length) { toast('No upcoming deadlines to remind you about.'); return; }
   const text = buildReminderCalendar(open, { lead: prefs.lead });
-  const file = new File([text], 'canvas-compass-deadlines.ics', { type: 'text/calendar' });
+  const file = new File([text], 'calendar-compass-deadlines.ics', { type: 'text/calendar' });
   // Phones: hand the file to the share sheet, where "Calendar" is one tap. Elsewhere: download it.
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Canvas Compass deadlines' }); return; }
+    try { await navigator.share({ files: [file], title: 'Calendar Compass deadlines' }); return; }
     catch (error) { if (error?.name === 'AbortError') return; }
   }
   const link = document.createElement('a');
@@ -423,7 +525,103 @@ function openDialog(uid) {
   $('#dialogUid').value = uid; $('#dialogTitle').textContent = task.title;
   $('#effortInput').value = String(effort(task)); $('#notesInput').value = state.meta[uid]?.notes || '';
   $('#removeButton').textContent = task.deleted ? 'Restore to list' : 'Remove from list';
+  $('#editItemButton').hidden = task.section !== 'life' || task.deleted;
   $('#taskDialog').showModal();
+}
+
+// --- Adding and changing Life items -------------------------------------------------
+const pad = number => String(number).padStart(2, '0');
+function openItemDialog(uid = '') {
+  const task = uid ? state.tasks.find(t => t.uid === uid && t.section === 'life') : null;
+  const due = task && hasDate(task) ? new Date(task.due) : null;
+  $('#itemUid').value = task ? task.uid : '';
+  $('#itemTitle').textContent = task ? 'Change this item' : 'Add an item';
+  $('#itemName').value = task ? task.title : '';
+  $('#itemList').value = task ? task.course : '';
+  $('#itemDate').value = due ? `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}` : '';
+  // An item saved with a date but no time is due at the end of that day.
+  const endOfDay = due && due.getHours() === 23 && due.getMinutes() === 59;
+  $('#itemTime').value = due && !endOfDay ? `${pad(due.getHours())}:${pad(due.getMinutes())}` : '';
+  $('#itemEffort').value = String(task ? effort(task) : 30);
+  $('#itemError').textContent = '';
+  $('#itemDialog').showModal();
+  $('#itemName').focus();
+}
+function saveItem() {
+  const date = $('#itemDate').value, time = $('#itemTime').value;
+  if (time && !date) { $('#itemError').textContent = 'Choose a date as well, or clear the time.'; return; }
+  const fields = { title: $('#itemName').value, list: $('#itemList').value, due: date ? new Date(`${date}T${time || '23:59'}`) : null };
+  const minutes = Number($('#itemEffort').value);
+  let uid = $('#itemUid').value;
+  try {
+    if (uid) state.tasks = editItem(state.tasks, uid, fields);
+    else {
+      uid = `life-${crypto.randomUUID()}`;
+      state.tasks = addItem(state.tasks, fields, uid).tasks;
+    }
+  } catch (error) { $('#itemError').textContent = error.message; return; }
+  if (effortOf(state.meta, uid) !== minutes || !state.meta[uid]) updateMeta(state.meta, uid, { effort: minutes });
+  saveState();
+  $('#itemDialog').close();
+  render();
+  toast($('#itemUid').value ? 'Saved.' : 'Added to Life Compass.');
+}
+
+// --- Introduction -----------------------------------------------------------------
+const INTRO = [
+  ['Welcome to Calendar Compass', 'One place for what you need to do and when. It works on this device straight away, with no account, and keeps working offline.'],
+  ['Two sections', 'Canvas Compass is for schoolwork: add the calendar file from Canvas and your assignments appear. Life Compass is for everything else: errands, bills, appointments, chores. Not a student? You can switch Canvas Compass off in Settings.'],
+  ['Add things, then tick them off', 'In Life Compass, choose “Add item”, give it a name, a list such as Home or Car, and a date if it has one. Tick the circle when it is done. Ticked the wrong one? Choose Undo, or find it under Completed.'],
+  ['A plan that fits your day', 'Tell the app how much time you have per day. It spreads your work across the week, earliest deadline first, and warns you when a week will not fit. The Overview plans everything together; each section also has its own plan.'],
+  ['Phone and computer in step', 'Choose “Sync devices” to make a free account and see the same lists everywhere. You can replay this introduction, change how the app looks, and send feedback from Settings.']
+];
+let introAt = 0;
+function showIntro(step = 0) {
+  introAt = step;
+  const [title, text] = INTRO[step];
+  $('#introStep').textContent = `${step + 1} of ${INTRO.length}`;
+  $('#introTitle').textContent = title;
+  $('#introText').textContent = text;
+  $('#introDots').innerHTML = INTRO.map((_, index) => `<i class="${index === step ? 'on' : ''}"></i>`).join('');
+  $('#introBack').hidden = step === 0;
+  $('#introNext').textContent = step === INTRO.length - 1 ? 'Get started' : 'Next';
+  $('#introSkip').hidden = step === INTRO.length - 1;
+  if (!$('#introDialog').open) $('#introDialog').showModal();
+  $('#introTitle').focus();
+}
+function endIntro() {
+  prefs.introSeen = true; savePrefs();
+  if ($('#introDialog').open) $('#introDialog').close();
+}
+
+// --- Feedback ---------------------------------------------------------------------
+function openFeedback() {
+  const gate = !sync.available ? 'Feedback is sent through sync, which is not set up in this copy of the app.'
+    : !sync.signedIn() ? 'Sign in first, so your feedback can be followed up and nobody can flood the form. It takes a minute and is free.' : '';
+  $('#feedbackGate').textContent = gate;
+  $('#feedbackGate').hidden = !gate;
+  $('#feedbackSignIn').hidden = !gate || !sync.available;
+  $('#feedbackFields').hidden = Boolean(gate);
+  $('#feedbackStatus').textContent = '';
+  $('#feedbackDialog').showModal();
+}
+async function sendFeedback() {
+  const rating = Number(new FormData($('#feedbackForm')).get('rating'));
+  const message = $('#feedbackMessage').value.trim();
+  if (!rating || !message) { $('#feedbackStatus').textContent = 'Choose a rating and write a short message.'; return; }
+  $('#feedbackStatus').textContent = 'Sending…';
+  try {
+    await sync.sendFeedback({ rating, kind: $('#feedbackKind').value, message: message.slice(0, 2000), app_version: APP_VERSION });
+  } catch (error) {
+    $('#feedbackStatus').textContent = error?.status === 404 ? 'Feedback is not switched on yet. Please tell the person who shared the app with you.'
+      : /limit/i.test(error?.message || '') ? 'You have sent several messages today. Please try again tomorrow.'
+      : error?.status ? 'That could not be sent. Please try again in a moment.'
+      : 'You appear to be offline. Your message is still here; try again when you are connected.';
+    return;
+  }
+  $('#feedbackForm').reset();
+  $('#feedbackDialog').close();
+  toast('Thank you. Your feedback was sent.');
 }
 
 // --- Wiring -----------------------------------------------------------------------
@@ -431,40 +629,64 @@ applyTheme();
 const now = new Date();
 $('#todayLabel').textContent = now.toLocaleDateString([], { weekday: 'long' });
 $('#todayDate').textContent = now.toLocaleDateString([], { month: 'short', day: 'numeric' });
-$('#availableTime').value = String(prefs.minutes);
 $('#defaultTime').value = String(prefs.minutes);
 $('#themeSelect').value = prefs.theme;
 $('#effectsToggle').checked = prefs.effects;
 $('#askTimeToggle').checked = prefs.askTime;
 $('#leadSelect').value = prefs.lead;
+$('#openOnSelect').value = prefs.openOn;
+$('#showCanvasToggle').checked = prefs.showCanvas;
+$('#showLifeToggle').checked = prefs.showLife;
 
 $('#fileInput').addEventListener('change', e => {
   if (e.target.files[0]) importFile(e.target.files[0]);
   e.target.value = ''; // allow choosing the same file name again
 });
-$('#reimportButton').addEventListener('click', () => $('#fileInput').click());
-$('#availableTime').addEventListener('change', render);
 $('#defaultTime').addEventListener('change', e => {
-  prefs.minutes = Number(e.target.value); savePrefs();
-  $('#availableTime').value = e.target.value; render();
+  prefs.minutes = planMinutes = Number(e.target.value); savePrefs(); render();
 });
 $('#themeSelect').addEventListener('change', e => { prefs.theme = e.target.value; savePrefs(); applyTheme(); });
 $('#effectsToggle').addEventListener('change', e => { prefs.effects = e.target.checked; savePrefs(); });
 $('#askTimeToggle').addEventListener('change', e => { prefs.askTime = e.target.checked; savePrefs(); });
 $('#leadSelect').addEventListener('change', e => { prefs.lead = e.target.value; savePrefs(); });
+$('#openOnSelect').addEventListener('change', e => { prefs.openOn = e.target.value; savePrefs(); });
+for (const [id, key, other] of [['#showCanvasToggle', 'showCanvas', '#showLifeToggle'], ['#showLifeToggle', 'showLife', '#showCanvasToggle']]) {
+  $(id).addEventListener('change', e => {
+    // One section always stays on.
+    if (!e.target.checked && !$(other).checked) { e.target.checked = true; toast('Keep at least one section switched on.'); return; }
+    prefs[key] = e.target.checked;
+    if (!shown(prefs.openOn)) { prefs.openOn = 'overview'; $('#openOnSelect').value = 'overview'; }
+    savePrefs(); render();
+  });
+}
+$('#insightScope').addEventListener('change', renderInsights);
 $('#remindersButton').addEventListener('click', exportReminders);
 $('#timeSkip').addEventListener('click', hideTimeCard);
 $('#openSync').addEventListener('click', () => $('#syncButton').click());
-$('#searchInput').addEventListener('input', renderAssignments);
-$('#statusFilter').addEventListener('change', renderAssignments);
+for (const section of ['canvas', 'life']) {
+  $(`#${section}Search`).addEventListener('input', () => renderList(section));
+  $(`#${section}Filter`).addEventListener('change', () => renderList(section));
+}
+document.addEventListener('change', e => {
+  const select = e.target.closest('.time-select');
+  if (!select) return;
+  // For this sitting only; the usual amount is set in Settings.
+  planMinutes = Number(select.value);
+  const root = select.closest('.plan-root');
+  render();
+  root.querySelector('.time-select')?.focus();
+});
 document.addEventListener('click', e => {
   const complete = e.target.closest('[data-complete], .complete-action');
   if (complete) toggleComplete(complete.dataset.complete || complete.dataset.uid, complete);
   const edit = e.target.closest('[data-edit]'); if (edit) openDialog(edit.dataset.edit);
   const undo = e.target.closest('[data-undo]'); if (undo) { if (metaComplete(state.meta, undo.dataset.undo)) toggleComplete(undo.dataset.undo); return; }
-  const show = e.target.closest('[data-show]'); if (show) { $('#statusFilter').value = show.dataset.show; renderAssignments(); $('#statusFilter').focus(); return; }
+  const show = e.target.closest('[data-show]');
+  if (show) { const filter = $(`#${show.dataset.showIn}Filter`); filter.value = show.dataset.show; renderList(show.dataset.showIn); filter.focus(); return; }
   const took = e.target.closest('[data-took]'); if (took) recordTime(took.dataset.tookUid, Number(took.dataset.took));
   const calendar = e.target.closest('[data-calendar]'); if (calendar) toggleCalendar(calendars[Number(calendar.dataset.calendar)]);
+  if (e.target.closest('[data-add-item]')) openItemDialog();
+  const close = e.target.closest('[data-close]'); if (close) close.closest('dialog').close();
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -484,10 +706,20 @@ $('#removeButton').addEventListener('click', () => {
   if (task) setDeleted(state.tasks, task.uid, !task.deleted);
   saveState(); $('#taskDialog').close(); render();
 });
+$('#editItemButton').addEventListener('click', () => { $('#taskDialog').close(); openItemDialog($('#dialogUid').value); });
+$('#itemForm').addEventListener('submit', e => { e.preventDefault(); saveItem(); });
+$('#introNext').addEventListener('click', () => (introAt === INTRO.length - 1 ? endIntro() : showIntro(introAt + 1)));
+$('#introBack').addEventListener('click', () => showIntro(Math.max(0, introAt - 1)));
+$('#introSkip').addEventListener('click', endIntro);
+$('#introDialog').addEventListener('close', endIntro);
+$('#replayIntro').addEventListener('click', () => showIntro(0));
+$('#openFeedback').addEventListener('click', openFeedback);
+$('#feedbackForm').addEventListener('submit', e => { e.preventDefault(); sendFeedback(); });
+$('#feedbackSignIn').addEventListener('click', () => { $('#feedbackDialog').close(); $('#syncButton').click(); });
 $('#resetButton').addEventListener('click', async () => {
   const question = sync.signedIn()
-    ? 'Sign out and remove all assignments and progress from this device? The copy in your sync account is kept.'
-    : 'Remove imported assignments and all local progress?';
+    ? 'Sign out and remove everything from this device? The copy in your sync account is kept.'
+    : 'Remove everything you have added and all progress from this device?';
   if (!confirm(question)) return;
   await sync.forgetDevice();
   localStorage.removeItem(STORAGE_KEY);
@@ -503,10 +735,10 @@ $('#installButton').addEventListener('click', async () => {
 });
 window.addEventListener('hashchange', route);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
-route();
 render();
 const sync = initSync({ state, persist, render });
 if ($('#syncButton').hidden) {
   $('#openSync').hidden = true;
-  $('#syncSummary').textContent = 'Sync is not set up in this copy of Canvas Compass. Everything stays on this device.';
+  $('#syncSummary').textContent = 'Sync is not set up in this copy of Calendar Compass. Everything stays on this device.';
 }
+if (!prefs.introSeen) showIntro(0);

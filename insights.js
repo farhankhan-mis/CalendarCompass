@@ -1,6 +1,6 @@
 // Numbers for the Insights tab. Pure functions over the saved state, so they are tested in Node.
 
-import { DEFAULT_EFFORT, LEGACY_TIMESTAMP } from './planner.js';
+import { DEFAULT_EFFORT, LEGACY_TIMESTAMP, hasDate } from './planner.js';
 
 const startOfDay = value => { const date = new Date(value); date.setHours(0, 0, 0, 0); return date; };
 // Weeks start on Monday.
@@ -40,7 +40,7 @@ export function weeklyCompletions(tasks, meta, now = Date.now(), weeks = 8) {
 export function onTimeRate(tasks, meta) {
   let onTime = 0, late = 0;
   for (const { task, at } of finished(tasks, meta)) {
-    if (!at) continue;
+    if (!at || !hasDate(task)) continue; // nothing to be late for
     if (Date.parse(at) <= Date.parse(task.due)) onTime += 1; else late += 1;
   }
   const judged = onTime + late;

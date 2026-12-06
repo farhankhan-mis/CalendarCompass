@@ -139,7 +139,7 @@ export function createClient({ url, key, fetch: fetchFn = (...args) => globalThi
       for (const factor of user?.factors || []) {
         if (factor.status !== 'verified') await authed(`/auth/v1/factors/${factor.id}`, { method: 'DELETE' });
       }
-      const data = await authed('/auth/v1/factors', { method: 'POST', body: { factor_type: 'totp', friendly_name: 'Authenticator app', issuer: 'Canvas Compass' } });
+      const data = await authed('/auth/v1/factors', { method: 'POST', body: { factor_type: 'totp', friendly_name: 'Authenticator app', issuer: 'Calendar Compass' } });
       return { factorId: data.id, qr: data.totp?.qr_code || '', secret: data.totp?.secret || '', uri: data.totp?.uri || '' };
     },
 
@@ -243,6 +243,11 @@ export function createClient({ url, key, fetch: fetchFn = (...args) => globalThi
       return authed(`/rest/v1/${table}?on_conflict=user_id,uid`, {
         method: 'POST', body: rows, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }
       });
+    },
+
+    /** Adds one row. Used for feedback, which an account may add but never read back. */
+    insert(table, row) {
+      return authed(`/rest/v1/${table}`, { method: 'POST', body: row, headers: { Prefer: 'return=minimal' } });
     },
 
     /** Deletes every row this account owns in the table. */

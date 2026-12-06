@@ -324,7 +324,7 @@ const KEY = 'sb_publishable_test';
   assert.equal(desk.state.tasks[0].source, '');
   await runSync(tablet.state, tablet.sync, strict);
   assert.equal(tablet.state.tasks[0].source, '2026-12-05T11:00:00.000Z', 'a pull without the column does not erase it');
-  assert.equal(normalizeSyncState(JSON.parse(JSON.stringify(tablet.sync))).basicColumns, undefined, 'the fallback is retried after a restart');
+  assert.equal(normalizeSyncState(JSON.parse(JSON.stringify(tablet.sync))).taskTier, undefined, 'the fallback is retried after a restart');
 }
 
 // --- Two-step sign-in ------------------------------------------------------------
@@ -357,7 +357,7 @@ const KEY = 'sb_publishable_test';
   const setup = await client.startTwoStep();
   assert.deepEqual(setup, { factorId: 'f1', qr: '<svg/>', secret: 'ABC', uri: 'otpauth://totp/x' });
   assert.ok(net.requests.some(r => r.method === 'DELETE' && r.url.endsWith('/auth/v1/factors/old')));
-  assert.deepEqual(net.requests.at(-1).body, { factor_type: 'totp', friendly_name: 'Authenticator app', issuer: 'Canvas Compass' });
+  assert.deepEqual(net.requests.at(-1).body, { factor_type: 'totp', friendly_name: 'Authenticator app', issuer: 'Calendar Compass' });
   await assert.rejects(client.checkTwoStep('000000', setup.factorId), ApiError);
   assert.equal(client.twoStep, false);
   await client.checkTwoStep('123456', setup.factorId);

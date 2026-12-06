@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="Canvas Compass turns a Canvas calendar export into a focused study plan.">
+  <meta name="description" content="Calendar Compass puts schoolwork and everyday life into one clear plan.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co https://api.pwnedpasswords.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#f3eee3" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#12161c" media="(prefers-color-scheme: dark)">
@@ -13,38 +13,38 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <title>Canvas Compass</title>
+  <title>Calendar Compass</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <main class="shell" id="main">
     <header class="topbar">
-      <a class="brand" href="#today">
+      <a class="brand" href="#overview">
         <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
           <circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/>
           <path class="needle-north" d="M16 4.5 19.2 16h-6.4z"/>
           <path class="needle-south" d="M16 27.5 12.8 16h6.4z"/>
           <circle cx="16" cy="16" r="1.6" class="needle-pin"/>
         </svg>
-        <span>Canvas <em>Compass</em></span>
+        <span>Calendar <em>Compass</em></span>
       </a>
-      <nav class="tabs" aria-label="Sections">
-        <a href="#today" data-tab="today">
+      <nav class="tabs" aria-label="Main">
+        <a href="#overview" data-tab="overview">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
-          <span>Today</span>
+          <span>Overview</span>
         </a>
-        <a href="#assignments" data-tab="assignments">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/></svg>
-          <span>Assignments</span>
+        <a href="#canvas" data-tab="canvas">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2.5 9 9.5-4.5L21.5 9 12 13.5z"/><path d="M6.5 11.2V16c1.6 1.4 3.4 2 5.5 2s3.9-.6 5.5-2v-4.8M21.5 9v5"/></svg>
+          <span>Canvas</span>
+        </a>
+        <a href="#life" data-tab="life">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.5 12 4l8.5 7.5"/><path d="M6 10v9.5h12V10M10 19.5v-5h4v5"/></svg>
+          <span>Life</span>
         </a>
         <a href="#insights" data-tab="insights">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
           <span>Insights</span>
-        </a>
-        <a href="#calendars" data-tab="calendars">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="1.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
-          <span>Calendars</span>
         </a>
         <a href="#settings" data-tab="settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
@@ -56,85 +56,66 @@
         <button id="syncButton" class="text-button" type="button" hidden>Sync devices</button>
       </div>
     </header>
+    <input id="fileInput" type="file" accept=".ics,text/calendar" hidden>
 
-    <div data-view="today">
-    <section class="hero">
-      <div>
-        <p class="eyebrow">Your schoolwork, made manageable</p>
-        <h1>Know what to do <em>next.</em></h1>
-        <p class="hero-copy">Import your Canvas calendar and turn scattered deadlines into a clear, realistic plan.</p>
-      </div>
-      <div class="date-card" aria-label="Today">
-        <span id="todayLabel"></span>
-        <strong id="todayDate"></strong>
-      </div>
-    </section>
-
-    <section id="importPanel" class="import-panel">
-      <div class="import-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </div>
-      <div>
-        <h2>Import your Canvas calendar</h2>
-        <p>Choose the <strong>.ics</strong> file you downloaded from Canvas. It stays in this browser.</p>
-      </div>
-      <label class="primary-button" for="fileInput">Choose .ics file</label>
-      <input id="fileInput" type="file" accept=".ics,text/calendar" hidden>
-    </section>
-
-    <section id="dashboard" class="dashboard" hidden>
-      <div class="summary-grid">
-        <article class="summary-card"><span>Due in 7 days</span><strong id="weekCount">0</strong></article>
-        <article class="summary-card"><span>Workload</span><strong id="workload">0h</strong></article>
-        <article class="summary-card good">
-          <span>Completed</span><strong id="completedCount">0</strong>
-          <div class="progress" role="img" aria-label="Share of assignments completed"><i id="progressBar"></i></div>
+    <div data-view="overview">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">School and everyday life, in one place</p>
+          <h1 class="view-title">Know what to do <em>next.</em></h1>
+          <p class="hero-copy">One plan across everything you have on. Open a section below to focus on just that part.</p>
+        </div>
+        <div class="date-card" aria-label="Today">
+          <span id="todayLabel"></span>
+          <strong id="todayDate"></strong>
+        </div>
+      </section>
+      <section id="welcome" class="start-grid" hidden>
+        <article class="panel start-card" data-section-card="canvas">
+          <p class="eyebrow">Canvas Compass</p>
+          <h2>For schoolwork</h2>
+          <p class="view-copy">Add the calendar file from Canvas and get a study plan built from your real deadlines.</p>
+          <label class="primary-button" for="fileInput">Choose Canvas .ics file</label>
         </article>
-        <article class="summary-card warning"><span>Overdue</span><strong id="overdueCount">0</strong></article>
-      </div>
-
-      <div class="workspace-grid">
-        <section class="panel focus-panel">
-          <div class="panel-heading">
-            <div><p class="eyebrow">Smart priority</p><h2>Your next move</h2></div>
-            <button id="reimportButton" class="text-button" type="button">Import updated file</button>
-          </div>
-          <div id="nextMove" class="next-move"></div>
-          <div class="plan-settings">
-            <label>Study time per day
-              <select id="availableTime">
-                <option value="60">1 hour</option>
-                <option value="120" selected>2 hours</option>
-                <option value="180">3 hours</option>
-                <option value="240">4 hours</option>
-                <option value="360">6 hours</option>
-              </select>
-            </label>
-          </div>
-          <div id="overload" class="overload" role="status" hidden></div>
-          <div id="weekPlan" class="daily-plan"></div>
-          <p id="learnedNote" class="view-copy" hidden></p>
-        </section>
-
-        <aside class="panel course-panel">
-          <div class="panel-heading"><div><p class="eyebrow">At a glance</p><h2>Courses</h2></div></div>
-          <div id="courseList" class="course-list"></div>
-        </aside>
-      </div>
-    </section>
+        <article class="panel start-card" data-section-card="life">
+          <p class="eyebrow">Life Compass</p>
+          <h2>For everything else</h2>
+          <p class="view-copy">Errands, bills, appointments, chores. Add them yourself and tick them off as you go.</p>
+          <button class="primary-button" type="button" data-add-item>Add your first item</button>
+        </article>
+      </section>
+      <div id="planAll" class="plan-root"></div>
     </div>
 
-    <div data-view="assignments" hidden>
+    <div data-view="canvas" hidden>
       <header class="view-head">
-        <p class="eyebrow">All coursework</p>
-        <h1 class="view-title">Assignments</h1>
+        <p class="eyebrow">Schoolwork</p>
+        <h1 class="view-title">Canvas <em>Compass</em></h1>
       </header>
-      <section class="panel">
+      <nav class="subtabs" aria-label="Canvas Compass">
+        <a href="#canvas" data-subtab="canvas/plan">Plan</a>
+        <a href="#canvas/assignments" data-subtab="canvas/assignments">Assignments</a>
+        <a href="#canvas/calendars" data-subtab="canvas/calendars">Calendars</a>
+      </nav>
+      <div data-sub="plan">
+        <section id="importPanel" class="import-panel">
+          <div class="import-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div>
+            <h2>Import your Canvas calendar</h2>
+            <p>Choose the <strong>.ics</strong> file you downloaded from Canvas. It stays in this browser.</p>
+          </div>
+          <label class="primary-button" for="fileInput">Choose .ics file</label>
+        </section>
+        <div id="planCanvas" class="plan-root"></div>
+      </div>
+      <section class="panel" data-sub="assignments" hidden>
         <div class="panel-heading assignments-heading">
           <p class="view-copy">Tick the circle when something is done. Select an assignment to set how long it will take or add notes.</p>
           <div class="filters">
-            <input id="searchInput" type="search" placeholder="Search assignments" aria-label="Search assignments">
-            <select id="statusFilter" aria-label="Filter by status">
+            <input id="canvasSearch" type="search" placeholder="Search assignments" aria-label="Search assignments">
+            <select id="canvasFilter" aria-label="Filter by status">
               <option value="open">Open</option>
               <option value="all">All</option>
               <option value="completed">Completed</option>
@@ -143,51 +124,98 @@
             </select>
           </div>
         </div>
-        <div id="assignmentList" class="assignment-list"></div>
+        <div id="canvasList" class="assignment-list"></div>
+      </section>
+      <div data-sub="calendars" hidden>
+        <section class="panel add-calendar">
+          <div>
+            <h2>Add a Canvas file</h2>
+            <p class="view-copy">In Canvas, open Calendar, choose Calendar Feed, and download the <strong>.ics</strong> file. Add it again whenever your courses post new work; nothing is duplicated. The app only needs the file, never the feed link.</p>
+          </div>
+          <label class="primary-button" for="fileInput">Choose .ics file</label>
+        </section>
+        <section class="panel">
+          <div class="panel-heading"><div><h2>Files you have added</h2><p class="view-copy">Added the wrong file? Remove it and its assignments leave your lists. You can bring it back at any time.</p></div></div>
+          <div id="calendarList"></div>
+        </section>
+      </div>
+    </div>
+
+    <div data-view="life" hidden>
+      <header class="view-head with-action">
+        <div>
+          <p class="eyebrow">Everything else</p>
+          <h1 class="view-title">Life <em>Compass</em></h1>
+        </div>
+        <button class="primary-button" type="button" data-add-item>Add item</button>
+      </header>
+      <nav class="subtabs" aria-label="Life Compass">
+        <a href="#life" data-subtab="life/plan">Plan</a>
+        <a href="#life/items" data-subtab="life/items">Items</a>
+      </nav>
+      <div data-sub="plan">
+        <section id="lifeEmpty" class="import-panel">
+          <div class="import-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </div>
+          <div>
+            <h2>Nothing here yet</h2>
+            <p>Add errands, bills, appointments or chores. Give each a list, such as Home or Car, and a date if it has one.</p>
+          </div>
+          <button class="primary-button" type="button" data-add-item>Add item</button>
+        </section>
+        <div id="planLife" class="plan-root"></div>
+      </div>
+      <section class="panel" data-sub="items" hidden>
+        <div class="panel-heading assignments-heading">
+          <p class="view-copy">Tick the circle when something is done. Select an item to change it, set how long it will take, or add notes.</p>
+          <div class="filters">
+            <input id="lifeSearch" type="search" placeholder="Search items" aria-label="Search items">
+            <select id="lifeFilter" aria-label="Filter by status">
+              <option value="open">Open</option>
+              <option value="all">All</option>
+              <option value="completed">Completed</option>
+              <option value="overdue">Overdue</option>
+              <option value="removed">Removed</option>
+            </select>
+          </div>
+        </div>
+        <div id="lifeList" class="assignment-list"></div>
       </section>
     </div>
 
     <div data-view="insights" hidden>
-      <header class="view-head">
-        <p class="eyebrow">How it is going</p>
-        <h1 class="view-title">Insights</h1>
+      <header class="view-head with-action">
+        <div>
+          <p class="eyebrow">How it is going</p>
+          <h1 class="view-title">Insights</h1>
+        </div>
+        <label class="field inline" id="insightScopeField">Show
+          <select id="insightScope">
+            <option value="all">Everything</option>
+            <option value="canvas">Canvas Compass</option>
+            <option value="life">Life Compass</option>
+          </select>
+        </label>
       </header>
       <div id="insightStats" class="summary-grid"></div>
       <div class="settings-grid">
         <section class="panel" aria-labelledby="chartWeeksTitle">
           <h2 id="chartWeeksTitle">Finished each week</h2>
-          <p class="view-copy">Assignments you completed over the last eight weeks.</p>
+          <p class="view-copy">What you completed over the last eight weeks.</p>
           <div id="chartWeeks"></div>
         </section>
         <section class="panel" aria-labelledby="chartCoursesTitle">
-          <h2 id="chartCoursesTitle">Time by course</h2>
+          <h2 id="chartCoursesTitle">Time by course or list</h2>
           <p class="view-copy">Hours finished and hours still open, from your estimates and recorded times.</p>
           <div id="chartCourses"></div>
         </section>
         <section class="panel" aria-labelledby="chartAccuracyTitle">
           <h2 id="chartAccuracyTitle">Estimates versus reality</h2>
-          <p class="view-copy">When you record how long something took, the planner learns and adjusts future plans for that course.</p>
+          <p class="view-copy">When you record how long something took, the planner learns and adjusts future plans for that course or list.</p>
           <div id="chartAccuracy"></div>
         </section>
       </div>
-    </div>
-
-    <div data-view="calendars" hidden>
-      <header class="view-head">
-        <p class="eyebrow">Where your assignments come from</p>
-        <h1 class="view-title">Calendars</h1>
-      </header>
-      <section class="panel add-calendar">
-        <div>
-          <h2>Add a Canvas file</h2>
-          <p class="view-copy">In Canvas, open Calendar, choose Calendar Feed, and download the <strong>.ics</strong> file. Add it again whenever your courses post new work; nothing is duplicated. The app only needs the file, never the feed link.</p>
-        </div>
-        <label class="primary-button" for="fileInput">Choose .ics file</label>
-      </section>
-      <section class="panel">
-        <div class="panel-heading"><div><h2>Files you have added</h2><p class="view-copy">Added the wrong file? Remove it and its assignments leave your lists. You can bring it back at any time.</p></div></div>
-        <div id="calendarList"></div>
-      </section>
     </div>
 
     <div data-view="settings" hidden>
@@ -202,15 +230,28 @@
           <button id="openSync" class="secondary-button" type="button">Open sync and account</button>
         </section>
         <section class="panel">
+          <h2>Sections</h2>
+          <label class="field">Open the app on
+            <select id="openOnSelect">
+              <option value="overview">Overview</option>
+              <option value="canvas">Canvas Compass</option>
+              <option value="life">Life Compass</option>
+            </select>
+          </label>
+          <label class="switch"><input id="showCanvasToggle" type="checkbox"> <span>Show Canvas Compass (schoolwork)</span></label>
+          <label class="switch"><input id="showLifeToggle" type="checkbox"> <span>Show Life Compass (everything else)</span></label>
+          <p class="view-copy">Not a student? Switch Canvas Compass off. Nothing is deleted, and you can switch it back on here.</p>
+        </section>
+        <section class="panel">
           <h2>Planning</h2>
-          <label class="field">Study time on a normal day
+          <label class="field">Time you can give on a normal day
             <select id="defaultTime">
               <option value="60">1 hour</option><option value="120">2 hours</option>
               <option value="180">3 hours</option><option value="240">4 hours</option>
               <option value="360">6 hours</option>
             </select>
           </label>
-          <p class="view-copy">Today's plan starts from this. You can still change it for a single day on the Today tab.</p>
+          <p class="view-copy">Plans start from this. You can still change it for one sitting on any plan.</p>
         </section>
         <section class="panel">
           <h2>Appearance</h2>
@@ -226,7 +267,7 @@
         </section>
         <section class="panel">
           <h2>Deadline reminders</h2>
-          <p class="view-copy">Get an alert on your phone before each deadline, even when this app is closed. This adds your open deadlines to your phone's own calendar, which delivers the alerts. Do it again after importing new work; nothing is duplicated.</p>
+          <p class="view-copy">Get an alert on your phone before each deadline, even when this app is closed. This adds your open, dated items to your phone's own calendar, which delivers the alerts. Do it again after adding new work; nothing is duplicated.</p>
           <label class="field">Alert me
             <select id="leadSelect">
               <option value="evening">The evening before (6 PM)</option>
@@ -237,13 +278,21 @@
           <button id="remindersButton" class="secondary-button" type="button">Add reminders to my calendar</button>
         </section>
         <section class="panel">
+          <h2>Help and feedback</h2>
+          <p class="view-copy">See the short introduction again, or tell the person who runs this app what is broken, confusing, or missing.</p>
+          <div class="button-row">
+            <button id="replayIntro" class="secondary-button" type="button">Replay the introduction</button>
+            <button id="openFeedback" class="secondary-button" type="button">Send feedback</button>
+          </div>
+        </section>
+        <section class="panel">
           <h2>On your phone</h2>
-          <p class="view-copy">Install Canvas Compass to open it like an app, even offline. On iPhone: open this page in Safari, tap Share, then "Add to Home Screen".</p>
+          <p class="view-copy">Install Calendar Compass to open it like an app, even offline. On iPhone: open this page in Safari, tap Share, then "Add to Home Screen".</p>
           <button id="installButton" class="secondary-button" type="button" hidden>Install app</button>
         </section>
         <section class="panel">
           <h2>Your data</h2>
-          <p class="view-copy">Everything you import is kept on this device. <a href="privacy.html" target="_blank" rel="noopener">What is stored and who can see it</a></p>
+          <p class="view-copy">Everything you add is kept on this device. <a href="privacy.html" target="_blank" rel="noopener">What is stored and who can see it</a></p>
           <button id="resetButton" class="secondary-button danger" type="button">Erase everything on this device</button>
         </section>
       </div>
@@ -273,7 +322,82 @@
       </label>
       <label>Notes<textarea id="notesInput" rows="4" placeholder="Add requirements, links, or your next step…"></textarea></label>
       <button class="primary-button wide" value="default" type="submit">Save task</button>
+      <button id="editItemButton" class="quiet-button" type="button" hidden>Change name, list or date</button>
       <button id="removeButton" class="quiet-button" type="button">Remove from list</button>
+    </form>
+  </dialog>
+
+  <dialog id="itemDialog" aria-labelledby="itemTitle">
+    <form id="itemForm" method="dialog">
+      <button class="dialog-close" type="button" data-close aria-label="Close without saving">×</button>
+      <p class="eyebrow">Life Compass</p>
+      <h2 id="itemTitle">Add an item</h2>
+      <input id="itemUid" type="hidden">
+      <label for="itemName">What is it?</label>
+      <input id="itemName" type="text" maxlength="200" autocomplete="off" placeholder="Renew car registration" required>
+      <label for="itemList">List</label>
+      <input id="itemList" type="text" maxlength="60" autocomplete="off" list="listNames" placeholder="Personal">
+      <datalist id="listNames"></datalist>
+      <p class="sync-hint">Lists group things together, such as Home, Car, Bills or Family. Type a new name to start a list.</p>
+      <div class="field-pair">
+        <div><label for="itemDate">Date (optional)</label><input id="itemDate" type="date"></div>
+        <div><label for="itemTime">Time (optional)</label><input id="itemTime" type="time"></div>
+      </div>
+      <label for="itemEffort">How long will it take?</label>
+      <select id="itemEffort">
+        <option value="15">15 minutes</option><option value="30">30 minutes</option>
+        <option value="45">45 minutes</option><option value="60">1 hour</option>
+        <option value="90">1.5 hours</option><option value="120">2 hours</option>
+        <option value="180">3 hours</option><option value="240">4 hours</option>
+      </select>
+      <p id="itemError" class="sync-message" role="alert"></p>
+      <button class="primary-button wide" type="submit">Save</button>
+    </form>
+  </dialog>
+
+  <dialog id="introDialog" aria-labelledby="introTitle">
+    <div class="sync-body intro">
+      <p class="eyebrow" id="introStep"></p>
+      <h2 id="introTitle" tabindex="-1"></h2>
+      <p id="introText" class="sync-copy"></p>
+      <div class="intro-dots" id="introDots" aria-hidden="true"></div>
+      <div class="button-row">
+        <button id="introBack" class="secondary-button" type="button">Back</button>
+        <button id="introNext" class="primary-button" type="button">Next</button>
+      </div>
+      <button id="introSkip" class="quiet-button" type="button">Skip the introduction</button>
+    </div>
+  </dialog>
+
+  <dialog id="feedbackDialog" aria-labelledby="feedbackTitle">
+    <form id="feedbackForm" method="dialog">
+      <button class="dialog-close" type="button" data-close aria-label="Close without sending">×</button>
+      <p class="eyebrow">Help improve the app</p>
+      <h2 id="feedbackTitle">Send feedback</h2>
+      <p id="feedbackGate" class="sync-copy" hidden></p>
+      <button id="feedbackSignIn" class="primary-button wide" type="button" hidden>Sign in</button>
+      <div id="feedbackFields">
+        <fieldset class="rating">
+          <legend>How is the app working for you?</legend>
+          <label><input type="radio" name="rating" value="1" required><span>1</span></label>
+          <label><input type="radio" name="rating" value="2"><span>2</span></label>
+          <label><input type="radio" name="rating" value="3"><span>3</span></label>
+          <label><input type="radio" name="rating" value="4"><span>4</span></label>
+          <label><input type="radio" name="rating" value="5"><span>5</span></label>
+          <p class="sync-hint">1 is poorly, 5 is very well.</p>
+        </fieldset>
+        <label for="feedbackKind">What kind of feedback?</label>
+        <select id="feedbackKind">
+          <option value="problem">Something is broken or confusing</option>
+          <option value="idea">An idea or request</option>
+          <option value="praise">Something I like</option>
+        </select>
+        <label for="feedbackMessage">Your message</label>
+        <textarea id="feedbackMessage" rows="5" maxlength="2000" placeholder="What happened, or what would make this better?" required></textarea>
+        <p class="sync-hint">Sent with your account, so it can be followed up. Only the person who runs this app can read it. Please leave out passwords and private details.</p>
+        <button class="primary-button wide" type="submit">Send</button>
+      </div>
+      <p id="feedbackStatus" class="sync-message" role="status"></p>
     </form>
   </dialog>
 
@@ -295,7 +419,7 @@
           </div>
           <button class="primary-button wide" type="submit">Sign in</button>
           <button id="createAccount" class="secondary-button wide" type="button">Create a new account</button>
-          <p class="sync-hint">New here? Enter your email and a password of 12 or more characters, then choose "Create a new account". Use the same sign-in on each device to link them. The person who runs this copy of Canvas Compass can see synced data as its administrator. <a href="privacy.html" target="_blank" rel="noopener">Privacy details</a></p>
+          <p class="sync-hint">New here? Enter your email and a password of 12 or more characters, then choose "Create a new account". Use the same sign-in on each device to link them. The person who runs this copy of Calendar Compass can see synced data as its administrator. <a href="privacy.html" target="_blank" rel="noopener">Privacy details</a></p>
           <button id="useEmailLink" class="quiet-button" type="button">Forgot password? Email me a sign-in link</button>
         </form>
         <form id="codeForm" hidden>
@@ -309,12 +433,12 @@
 
       <section id="syncTwoStep" hidden>
         <form id="twoStepForm">
-          <p class="sync-copy">Password accepted for <strong id="twoStepEmail"></strong>. This account uses two-step sign-in: open your authenticator app and enter the 6-digit code for Canvas Compass.</p>
+          <p class="sync-copy">Password accepted for <strong id="twoStepEmail"></strong>. This account uses two-step sign-in: open your authenticator app and enter the 6-digit code for Calendar Compass.</p>
           <label for="twoStepCode">6-digit code</label>
           <input id="twoStepCode" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
           <button class="primary-button wide" type="submit">Continue</button>
           <button id="twoStepCancel" class="quiet-button" type="button">Cancel and sign out</button>
-          <p class="sync-hint">Lost the phone with your authenticator app? Ask the person who shared Canvas Compass with you to reset your two-step sign-in.</p>
+          <p class="sync-hint">Lost the phone with your authenticator app? Ask the person who shared Calendar Compass with you to reset your two-step sign-in.</p>
         </form>
       </section>
 

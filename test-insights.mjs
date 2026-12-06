@@ -13,7 +13,7 @@ const finish = (meta, uid, when, effort, actual) => updateMeta(meta, uid, { comp
 {
   const tasks = ['a', 'b', 'c'].map(uid => task(uid, at(2026, 12, 1), 'MATH 2')).concat(task('d', at(2026, 12, 1), 'ART 1'));
   const meta = {};
-  assert.deepEqual(learnFactors(tasks, meta), { overall: 1, courses: {}, samples: 0 }, 'nothing recorded means no adjustment');
+  assert.deepEqual(learnFactors(tasks, meta), { overall: 1, courses: {}, sections: {}, samples: 0 }, 'nothing recorded means no adjustment');
   finish(meta, 'a', at(2026, 11, 30), 60, 90);   // 1.5x
   assert.deepEqual(learnFactors(tasks, meta).courses, {}, 'one sample is not enough to judge a course');
   finish(meta, 'b', at(2026, 11, 30), 60, 120);  // 2x

@@ -3,7 +3,13 @@
 
 export const DAY_MS = 86400000;
 export const DEFAULT_EFFORT = 60;
-export const STATE_VERSION = 3;
+export const STATE_VERSION = 4;
+// Every item belongs to one of the two halves of the app.
+export const SECTIONS = ['canvas', 'life'];
+// Items without a date keep this far-future one, so sorting, planning and the
+// database (which requires a date) all keep working. Show it with hasDate().
+export const NO_DATE = '9999-12-31T00:00:00.000Z';
+export const hasDate = task => new Date(task.due).getUTCFullYear() < 9000;
 // Records saved before timestamps existed get the oldest possible time, so any
 // real edit made on another device wins when the two copies are merged.
 export const LEGACY_TIMESTAMP = new Date(0).toISOString();
@@ -43,6 +49,7 @@ export function migrateState(raw) {
     .filter(task => task && typeof task.uid === 'string' && task.uid && !Number.isNaN(Date.parse(task.due)))
     .map(task => ({
       ...normalizeTask(task),
+      section: task.section === 'life' ? 'life' : 'canvas',
       // Which import first brought this task in ('' for tasks saved before imports were tracked).
       source: typeof task.source === 'string' ? task.source : '',
       updatedAt: task.updatedAt || LEGACY_TIMESTAMP,
@@ -83,7 +90,7 @@ export function mergeImport(tasks, imported, now = nowIso(), source = now) {
     const incoming = normalizeTask(item);
     const existing = byUid.get(incoming.uid);
     if (!existing) {
-      byUid.set(incoming.uid, { ...incoming, source, updatedAt: now, deleted: false });
+      byUid.set(incoming.uid, { ...incoming, section: 'canvas', source, updatedAt: now, deleted: false });
       added += 1;
       continue;
     }
@@ -104,6 +111,7 @@ export function mergeImport(tasks, imported, now = nowIso(), source = now) {
 export function listCalendars(tasks) {
   const groups = new Map();
   for (const task of tasks) {
+    if (task.section === 'life') continue; // typed in by hand, not from a file
     const id = task.source || '';
     const group = groups.get(id) || { id, addedAt: Number.isNaN(Date.parse(id)) ? null : id, total: 0, active: 0, courses: new Set() };
     group.total += 1;
@@ -120,11 +128,37 @@ export function listCalendars(tasks) {
 export function setCalendarDeleted(tasks, source, deleted, now = nowIso()) {
   let changed = 0;
   for (const task of tasks) {
-    if ((task.source || '') === source && task.deleted !== deleted) {
+    if (task.section !== 'life' && (task.source || '') === source && task.deleted !== deleted) {
       task.deleted = deleted; task.updatedAt = now; changed += 1;
     }
   }
   return changed;
+}
+
+/** What a hand-made item needs: a title, a list name, and an optional date. */
+function itemFields(fields) {
+  const title = String(fields.title || '').trim().slice(0, 200);
+  if (!title) throw new Error('Give it a name first.');
+  const due = fields.due ? new Date(fields.due) : null;
+  if (due && Number.isNaN(due.getTime())) throw new Error('That date is not valid.');
+  return { title, course: String(fields.list || '').trim().slice(0, 60) || 'Personal', due: due ? due.toISOString() : NO_DATE };
+}
+
+/** Adds an item typed in by hand to Life Compass. Returns { tasks, task }. */
+export function addItem(tasks, fields, uid, now = nowIso()) {
+  const { title, course, due } = itemFields(fields);
+  const task = { uid, title, course, description: '', url: '', due, section: 'life', source: 'manual', updatedAt: now, deleted: false };
+  return { tasks: sortByDue([...tasks, task]), task };
+}
+
+/** Changes the name, list or date of a hand-made item. Returns the new task list. */
+export function editItem(tasks, uid, fields, now = nowIso()) {
+  const next = itemFields(fields);
+  return sortByDue(tasks.map(task => {
+    if (task.uid !== uid || task.section !== 'life') return task;
+    const changed = ['title', 'course', 'due'].some(field => task[field] !== next[field]);
+    return changed ? { ...task, ...next, updatedAt: now } : task;
+  }));
 }
 
 /** Changes a task's completion, effort, or notes and stamps the change. */
@@ -147,12 +181,13 @@ export function updateMeta(meta, uid, changes, now = nowIso()) {
  * does not skew it, per course (2+ samples) and overall (3+ samples), kept within 0.5x-2.5x.
  */
 export function learnFactors(tasks, meta) {
-  const byCourse = new Map(), all = [];
+  const byCourse = new Map(), bySection = new Map(), all = [];
   for (const task of tasks) {
     const entry = meta[task.uid];
     if (task.deleted || !entry?.completed || !(entry.actual > 0)) continue;
     const ratio = entry.actual / (Number(entry.effort) || DEFAULT_EFFORT);
     all.push(ratio);
+    if (task.section) bySection.set(task.section, [...(bySection.get(task.section) || []), ratio]);
     if (!byCourse.has(task.course)) byCourse.set(task.course, []);
     byCourse.get(task.course).push(ratio);
   }
@@ -163,12 +198,17 @@ export function learnFactors(tasks, meta) {
   const bound = value => Math.min(2.5, Math.max(0.5, value));
   const courses = {};
   for (const [course, list] of byCourse) if (list.length >= 2) courses[course] = bound(median(list));
-  return { overall: all.length >= 3 ? bound(median(all)) : 1, courses, samples: all.length };
+  // Schoolwork and errands run over in different ways, so each section also gets its own figure.
+  const sections = {};
+  for (const [section, list] of bySection) if (list.length >= 3) sections[section] = bound(median(list));
+  return { overall: all.length >= 3 ? bound(median(all)) : 1, courses, sections, samples: all.length };
 }
 
 /** The estimate for a task, corrected by what was learned, rounded to 5 minutes. */
 export function expectedMinutes(task, meta, factors = null) {
-  const factor = factors?.courses?.[task.course] ?? factors?.overall ?? 1;
+  // Most specific first: this course or list, then this section, then everything.
+  const general = task.section ? factors?.sections?.[task.section] ?? 1 : factors?.overall ?? 1;
+  const factor = factors?.courses?.[task.course] ?? general;
   return Math.max(5, Math.round((effortOf(meta, task.uid) * factor) / 5) * 5);
 }
 

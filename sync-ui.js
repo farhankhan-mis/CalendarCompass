@@ -11,7 +11,7 @@ const LOCAL_STATUS = 'Private · stored on this device';
 const CODE_STATUS = 'Enter your sign-in code to sync';
 const $ = selector => document.querySelector(selector);
 
-const DISABLED = { signedIn: () => false, localChanged() {}, async forgetDevice() {} };
+const DISABLED = { available: false, signedIn: () => false, localChanged() {}, async forgetDevice() {}, async sendFeedback() { throw new Error('Sync is not set up.'); } };
 
 // "Show" / "Hide" buttons beside password boxes. Works with sync switched off too.
 function wireRevealButtons() {
@@ -116,7 +116,7 @@ export function initSync({ state, persist, render }) {
       else if (error instanceof ApiError && error.status === 401) setStatus('Signed out · sign in again to sync');
       // Refused by the database: two-step sign-in was switched on from another device.
       else if (error instanceof ApiError && error.status === 403) setStatus('Sign out and in again to keep syncing');
-      else { setStatus('Sync problem · changes are saved on this device'); console.error('Canvas Compass sync failed:', error); }
+      else { setStatus('Sync problem · changes are saved on this device'); console.error('Calendar Compass sync failed:', error); }
     } finally {
       // Keep whatever was merged, even if the connection dropped partway through.
       if (report.pulled) { persist(); render(); }
@@ -204,7 +204,7 @@ export function initSync({ state, persist, render }) {
       $('#codeInput').focus();
     } catch (error) {
       message(error instanceof ApiError && error.status !== 429
-        ? 'A sign-in email could not be sent to this address. Ask the person who shared Canvas Compass with you to reset your account.'
+        ? 'A sign-in email could not be sent to this address. Ask the person who shared Calendar Compass with you to reset your account.'
         : explain(error));
     }
   });
@@ -291,7 +291,7 @@ export function initSync({ state, persist, render }) {
     try {
       await client.removeTwoStep();
       refreshUi();
-      message('Two-step sign-in is off. You can remove Canvas Compass from your authenticator app.');
+      message('Two-step sign-in is off. You can remove Calendar Compass from your authenticator app.');
     } catch (error) { message(explain(error)); }
   });
 
@@ -350,7 +350,10 @@ export function initSync({ state, persist, render }) {
   }
 
   return {
+    available: true,
     signedIn: () => ready(),
+    /** Saves a feedback message for the person who runs this copy. Throws ApiError/OfflineError. */
+    sendFeedback(row) { return client.insert('feedback', row); },
     /** Called after every local save; uploads shortly afterwards. */
     localChanged() {
       if (!ready()) return;

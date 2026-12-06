@@ -1,7 +1,7 @@
 {
-  "name": "Canvas Compass",
+  "name": "Calendar Compass",
   "short_name": "Compass",
-  "description": "Turn your Canvas calendar into a focused study plan.",
+  "description": "Schoolwork and everyday life in one clear plan.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

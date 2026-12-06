@@ -10,9 +10,14 @@
 
 import { DEFAULT_EFFORT, safeUrl } from './planner.js';
 
-export const TASK_COLUMNS = ['uid', 'title', 'course', 'url', 'due', 'deleted', 'source', 'updated_at', 'synced_at'];
-// For a database that has not had supabase/004_calendar_source.sql run yet.
-const TASK_COLUMNS_BASIC = TASK_COLUMNS.filter(column => column !== 'source');
+export const TASK_COLUMNS = ['uid', 'title', 'course', 'url', 'due', 'deleted', 'source', 'section', 'updated_at', 'synced_at'];
+// Older databases lack the newer columns. Each step down drops the most recent one:
+// without supabase/006 (section), then also without supabase/004 (source).
+const TASK_TIERS = [
+  TASK_COLUMNS,
+  TASK_COLUMNS.filter(column => column !== 'section'),
+  TASK_COLUMNS.filter(column => column !== 'section' && column !== 'source')
+];
 export const META_COLUMNS = ['uid', 'completed', 'effort', 'notes', 'actual_minutes', 'completed_at', 'updated_at', 'synced_at'];
 // For a database that has not had supabase/005_time_tracking.sql run yet.
 const META_COLUMNS_BASIC = META_COLUMNS.filter(column => column !== 'actual_minutes' && column !== 'completed_at');
@@ -47,7 +52,8 @@ const valid = value => !Number.isNaN(Date.parse(value));
 export function taskToRow(task) {
   return {
     uid: task.uid, title: clamp(task.title, 500), course: clamp(task.course, 200), url: clamp(task.url, 2000),
-    due: task.due, deleted: Boolean(task.deleted), source: clamp(task.source, 64), updated_at: task.updatedAt
+    due: task.due, deleted: Boolean(task.deleted), source: clamp(task.source, 64),
+    section: task.section === 'life' ? 'life' : 'canvas', updated_at: task.updatedAt
   };
 }
 export function metaToRow(uid, entry) {
@@ -66,6 +72,8 @@ function rowToTask(row, local) {
     uid: row.uid, title: String(row.title || 'Untitled assignment'), course: String(row.course || 'Canvas'),
     description: local?.description || '', url: safeUrl(row.url), due: iso(row.due),
     // A database without the source column leaves what this device already knows.
+    // Same field order as planner.js, so an unchanged record compares as unchanged.
+    section: typeof row.section === 'string' ? (row.section === 'life' ? 'life' : 'canvas') : (local?.section || 'canvas'),
     source: typeof row.source === 'string' ? row.source : (local?.source || ''),
     updatedAt: iso(row.updated_at), deleted: Boolean(row.deleted)
   };
@@ -156,16 +164,17 @@ async function pushTable(api, sync, table, rows, report) {
  */
 export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 }, now = () => new Date().toISOString()) {
   const applyTasks = rows => { report.pulled += applyRemoteTasks(state, sync, rows); };
-  try {
-    if (sync.basicColumns) await pullTable(api, sync, 'tasks', TASK_COLUMNS_BASIC, applyTasks);
-    else await pullTable(api, sync, 'tasks', TASK_COLUMNS, applyTasks);
-  } catch (error) {
-    // "No such column": the database predates calendar tracking. Carry on without it;
-    // the flag is not saved, so the full set is tried again the next time the app opens.
-    if (sync.basicColumns || error?.status !== 400) throw error;
-    sync.basicColumns = true;
-    await pullTable(api, sync, 'tasks', TASK_COLUMNS_BASIC, applyTasks);
+  // "No such column" (HTTP 400): the database predates a newer column. Step down and carry on.
+  // The step is not saved, so the full set is tried again the next time the app opens.
+  sync.taskTier ||= 0;
+  for (;;) {
+    try { await pullTable(api, sync, 'tasks', TASK_TIERS[sync.taskTier], applyTasks); break; }
+    catch (error) {
+      if (error?.status !== 400 || sync.taskTier >= TASK_TIERS.length - 1) throw error;
+      sync.taskTier += 1;
+    }
   }
+  const columns = TASK_TIERS[sync.taskTier];
   const applyMeta = rows => { report.pulled += applyRemoteMeta(state, sync, rows); };
   try {
     if (sync.basicMeta) await pullTable(api, sync, 'task_meta', META_COLUMNS_BASIC, applyMeta);
@@ -176,7 +185,15 @@ export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 
     await pullTable(api, sync, 'task_meta', META_COLUMNS_BASIC, applyMeta);
   }
   const pending = pendingRows(state, sync);
-  if (sync.basicColumns) for (const row of pending.tasks) delete row.source;
+  if (!columns.includes('section')) {
+    // A database that cannot record the section would hand Life items to other devices as
+    // Canvas work. Keep them here until it can; they upload on the first sync after that.
+    const held = new Set(pending.tasks.filter(row => row.section === 'life').map(row => row.uid));
+    pending.tasks = pending.tasks.filter(row => !held.has(row.uid));
+    pending.task_meta = pending.task_meta.filter(row => !held.has(row.uid));
+    for (const row of pending.tasks) delete row.section;
+  }
+  if (!columns.includes('source')) for (const row of pending.tasks) delete row.source;
   if (sync.basicMeta) for (const row of pending.task_meta) { delete row.actual_minutes; delete row.completed_at; }
   await pushTable(api, sync, 'tasks', pending.tasks, report);
   await pushTable(api, sync, 'task_meta', pending.task_meta, report);

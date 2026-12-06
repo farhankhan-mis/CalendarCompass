@@ -43,7 +43,7 @@ export function leadMinutes(due, lead) {
  * the file again updates the same events in most calendar apps without duplicating them.
  */
 export function buildReminderCalendar(tasks, { lead = 'evening', now = new Date() } = {}) {
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Canvas Compass//Deadline reminders//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Canvas Compass deadlines'];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Calendar Compass//Deadline reminders//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Calendar Compass deadlines'];
   for (const task of tasks) {
     const due = new Date(task.due);
     if (Number.isNaN(due.getTime())) continue;

@@ -1,5 +1,5 @@
 // Bump the version whenever a cached file changes in a way that must not mix with old copies.
-const CACHE = 'canvas-compass-v11';
+const CACHE = 'canvas-compass-v12';
 const ASSETS = [
   './', './index.html', './privacy.html', './styles.css', './app.js', './planner.js', './ics-parser.js',
   './config.js', './supabase-client.js', './sync-core.js', './sync-ui.js', './password-check.js', './insights.js', './reminders.js',
