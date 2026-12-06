@@ -13,7 +13,9 @@ import { DEFAULT_EFFORT, safeUrl } from './planner.js';
 export const TASK_COLUMNS = ['uid', 'title', 'course', 'url', 'due', 'deleted', 'source', 'updated_at', 'synced_at'];
 // For a database that has not had supabase/004_calendar_source.sql run yet.
 const TASK_COLUMNS_BASIC = TASK_COLUMNS.filter(column => column !== 'source');
-export const META_COLUMNS = ['uid', 'completed', 'effort', 'notes', 'updated_at', 'synced_at'];
+export const META_COLUMNS = ['uid', 'completed', 'effort', 'notes', 'actual_minutes', 'completed_at', 'updated_at', 'synced_at'];
+// For a database that has not had supabase/005_time_tracking.sql run yet.
+const META_COLUMNS_BASIC = META_COLUMNS.filter(column => column !== 'actual_minutes' && column !== 'completed_at');
 const PAGE_SIZE = 500;
 const PUSH_CHUNK = 200;
 // Each pull re-reads the last minute before its bookmark, in case a row written by
@@ -52,7 +54,10 @@ export function metaToRow(uid, entry) {
   const effort = Math.round(Number(entry.effort)) || DEFAULT_EFFORT;
   return {
     uid, completed: Boolean(entry.completed), effort: Math.min(1440, Math.max(1, effort)),
-    notes: clamp(entry.notes, 10000), updated_at: entry.updatedAt
+    notes: clamp(entry.notes, 10000),
+    actual_minutes: entry.actual > 0 ? Math.min(6000, Math.round(entry.actual)) : null,
+    completed_at: entry.completed && entry.completedAt ? entry.completedAt : null,
+    updated_at: entry.updatedAt
   };
 }
 
@@ -65,10 +70,17 @@ function rowToTask(row, local) {
     updatedAt: iso(row.updated_at), deleted: Boolean(row.deleted)
   };
 }
-function rowToMeta(row) {
+function rowToMeta(row, local) {
+  const completed = Boolean(row.completed);
+  // A database without the time-tracking columns leaves what this device already knows.
+  const tracked = 'actual_minutes' in row || 'completed_at' in row;
+  const actual = tracked ? (Number(row.actual_minutes) > 0 ? Number(row.actual_minutes) : null) : (local?.actual ?? null);
+  const completedAt = tracked ? (valid(row.completed_at) ? iso(row.completed_at) : null) : (local?.completedAt ?? null);
   return {
-    completed: Boolean(row.completed), effort: Number(row.effort) > 0 ? Number(row.effort) : DEFAULT_EFFORT,
-    notes: String(row.notes || ''), updatedAt: iso(row.updated_at)
+    completed, effort: Number(row.effort) > 0 ? Number(row.effort) : DEFAULT_EFFORT,
+    notes: String(row.notes || ''),
+    actual: completed ? actual : null, completedAt: completed ? completedAt : null,
+    updatedAt: iso(row.updated_at)
   };
 }
 const usable = row => row && typeof row.uid === 'string' && row.uid && valid(row.updated_at);
@@ -96,7 +108,7 @@ export function applyRemoteMeta(state, sync, rows) {
   for (const row of rows) {
     if (!usable(row)) continue;
     const local = state.meta[row.uid];
-    const remote = rowToMeta(row);
+    const remote = rowToMeta(row, local);
     sync.known.task_meta[row.uid] = remote.updatedAt;
     if (remoteWins(remote, local) && !same(remote, local)) { state.meta[row.uid] = remote; changed += 1; }
   }
@@ -154,9 +166,18 @@ export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 
     sync.basicColumns = true;
     await pullTable(api, sync, 'tasks', TASK_COLUMNS_BASIC, applyTasks);
   }
-  await pullTable(api, sync, 'task_meta', META_COLUMNS, rows => { report.pulled += applyRemoteMeta(state, sync, rows); });
+  const applyMeta = rows => { report.pulled += applyRemoteMeta(state, sync, rows); };
+  try {
+    if (sync.basicMeta) await pullTable(api, sync, 'task_meta', META_COLUMNS_BASIC, applyMeta);
+    else await pullTable(api, sync, 'task_meta', META_COLUMNS, applyMeta);
+  } catch (error) {
+    if (sync.basicMeta || error?.status !== 400) throw error;
+    sync.basicMeta = true;
+    await pullTable(api, sync, 'task_meta', META_COLUMNS_BASIC, applyMeta);
+  }
   const pending = pendingRows(state, sync);
   if (sync.basicColumns) for (const row of pending.tasks) delete row.source;
+  if (sync.basicMeta) for (const row of pending.task_meta) { delete row.actual_minutes; delete row.completed_at; }
   await pushTable(api, sync, 'tasks', pending.tasks, report);
   await pushTable(api, sync, 'task_meta', pending.task_meta, report);
   sync.lastSyncedAt = now();

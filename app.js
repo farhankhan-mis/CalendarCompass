@@ -1,14 +1,17 @@
 import { parseIcs } from './ics-parser.js';
 import {
-  DAY_MS, buildPlan, daysUntil, effortOf, isPastDue, listCalendars, mergeImport, migrateState,
+  DAY_MS, buildWeekPlan, daysUntil, effortOf, isPastDue, learnFactors, listCalendars, mergeImport, migrateState,
   rankByPriority, safeUrl, setCalendarDeleted, setDeleted, updateMeta,
   isComplete as metaComplete, isOverdue as taskOverdue
 } from './planner.js';
 import { initSync } from './sync-ui.js';
+import { courseTime, estimateAccuracy, finished, onTimeRate, streak, weeklyCompletions } from './insights.js';
+import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const VIEWS = ['today', 'assignments', 'calendars', 'settings'];
+const VIEWS = ['today', 'assignments', 'insights', 'calendars', 'settings'];
+const TIME_CHOICES = [15, 30, 45, 60, 90, 120, 180, 240];
 const COLORS = ['#c4432a', '#1f7a63', '#3b6fb0', '#b28026', '#8a57a8', '#5f7d2e'];
 const CHEERS = ['Done.', 'Checked off.', 'One less thing.', 'Nice work.', 'Off the list.'];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -38,6 +41,8 @@ function loadPrefs() {
   return {
     theme: ['light', 'dark'].includes(saved.theme) ? saved.theme : 'auto',
     effects: saved.effects !== false,
+    askTime: saved.askTime !== false,
+    lead: ['evening', 'day', 'hours'].includes(saved.lead) ? saved.lead : 'evening',
     minutes: [60, 120, 180, 240, 360].includes(saved.minutes) ? saved.minutes : 120
   };
 }
@@ -80,11 +85,21 @@ function showView(name) {
     else tab.removeAttribute('aria-current');
   }
 }
+let firstRoute = true;
 function route() {
-  const name = location.hash.slice(1);
-  showView(VIEWS.includes(name) ? name : 'today');
+  const requested = location.hash.slice(1);
+  const name = VIEWS.includes(requested) ? requested : 'today';
+  showView(name);
   scrollTo(0, 0);
+  document.title = name === 'today' ? 'Canvas Compass' : `${name[0].toUpperCase()}${name.slice(1)} · Canvas Compass`;
+  // Tell keyboard and screen-reader users the page changed by moving focus to its heading.
+  if (!firstRoute) {
+    const heading = document.querySelector(`[data-view="${name}"] h1`);
+    if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+  }
+  firstRoute = false;
 }
+const hours = minutes => (minutes < 60 ? `${minutes}m` : `${Math.round(minutes / 6) / 10}h`);
 
 // --- Drawing ----------------------------------------------------------------------
 function render() {
@@ -94,6 +109,7 @@ function render() {
   $('#importPanel').hidden = hasTasks;
   renderAssignments();
   renderCalendars();
+  renderInsights();
   if (!hasTasks) return;
 
   const now = Date.now(), nextWeek = now + 7 * DAY_MS;
@@ -106,7 +122,7 @@ function render() {
   const minutes = open.filter(t => +new Date(t.due) <= nextWeek).reduce((sum, task) => sum + effort(task), 0);
   $('#workload').textContent = minutes < 60 ? `${minutes}m` : `${Math.round(minutes / 6) / 10}h`;
   renderNextMove(open);
-  renderPlan(open);
+  renderWeek(open);
   renderCourses(tasks);
 }
 
@@ -128,11 +144,74 @@ function renderNextMove(open) {
     </div>`;
 }
 
-function renderPlan(open) {
-  const plan = buildPlan(open, state.meta, Number($('#availableTime').value));
-  $('#dailyPlan').innerHTML = plan.length ? `<h3>Today's plan</h3>${plan.map(({ task, minutes }) =>
-    `<div class="plan-row"><span class="plan-dot" style="--course:${courseColor(task.course)}"></span><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.course)}</small></div><b>${minutes} min</b></div>`
-  ).join('')}` : '';
+function renderWeek(open) {
+  const factors = learnFactors(state.tasks, state.meta);
+  const plan = buildWeekPlan(open, state.meta, Number($('#availableTime').value), Date.now(), factors);
+  const dayName = (iso, index) => index === 0 ? 'Today' : index === 1 ? 'Tomorrow' : new Date(iso).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+  $('#weekPlan').innerHTML = plan.days.map((day, index) => {
+    if (!day.items.length && index > 0) return '';
+    const rows = day.items.map(({ task, minutes, late }) =>
+      `<div class="plan-row"><span class="plan-dot" style="--course:${courseColor(task.course)}"></span><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.course)}${late ? ' · <span class="late">after its deadline</span>' : ''}</small></div><b>${minutes} min</b></div>`
+    ).join('');
+    return `<h3>${dayName(day.date, index)}<span>${hours(day.planned)} of ${hours(day.capacity)}</span></h3>${rows || '<p class="plan-free">Nothing planned. Enjoy it, or get ahead.</p>'}`;
+  }).join('');
+
+  const overload = $('#overload');
+  overload.hidden = !plan.overloaded;
+  if (plan.overloaded) {
+    const names = plan.atRisk.slice(0, 3).map(item => `${escapeHtml(item.task.title)} (${hours(item.shortBy)} short)`).join(', ');
+    overload.innerHTML = `<strong>This week is overloaded.</strong> ${plural(plan.atRisk.length, 'assignment')} will not fit before the deadline at this pace: ${names}${plan.atRisk.length > 3 ? ', and more' : ''}. Add study time per day, or start with those.`;
+  }
+  const note = $('#learnedNote');
+  const learned = Object.entries(factors.courses).filter(([, factor]) => Math.abs(factor - 1) >= 0.1);
+  const times = factor => `${Math.round(factor * 10) / 10}×`;
+  const parts = learned.map(([course, factor]) => `${course} takes about ${times(factor)} your estimates`);
+  if (Math.abs(factors.overall - 1) >= 0.1) parts.push(`${learned.length ? 'everything else' : 'your work'} takes about ${times(factors.overall)}${learned.length ? '' : ' your estimates'}`);
+  note.hidden = !parts.length;
+  if (parts.length) note.textContent = `Minutes above are adjusted from the times you recorded: ${parts.join('; ')}.`;
+}
+
+// Bars drawn with plain elements: every value is also written out as text.
+function bars(rows) {
+  const max = Math.max(1, ...rows.map(row => row.value));
+  return `<ul class="bars">${rows.map(row => `
+    <li>
+      <span class="bar-label">${escapeHtml(row.label)}</span>
+      <span class="bar-track"><i style="width:${Math.round((row.value / max) * 100)}%"></i>${row.second ? `<i class="second" style="width:${Math.round((row.second / max) * 100)}%"></i>` : ''}</span>
+      <span class="bar-value">${escapeHtml(row.text)}</span>
+    </li>`).join('')}</ul>`;
+}
+function renderInsights() {
+  const done = finished(state.tasks, state.meta);
+  const rate = onTimeRate(state.tasks, state.meta);
+  const accuracy = estimateAccuracy(state.tasks, state.meta);
+  const totals = accuracy.reduce((sum, row) => ({ estimate: sum.estimate + row.estimate, actual: sum.actual + row.actual }), { estimate: 0, actual: 0 });
+  const days = streak(state.tasks, state.meta);
+  const stat = (label, value, tone = '') => `<article class="summary-card ${tone}"><span>${label}</span><strong>${value}</strong></article>`;
+  $('#insightStats').innerHTML =
+    stat('Completed', done.length, 'good') +
+    stat('On time', rate.rate === null ? '–' : `${Math.round(rate.rate * 100)}%`) +
+    stat('Day streak', days) +
+    stat('Actual vs estimate', totals.estimate ? `${Math.round((totals.actual / totals.estimate) * 10) / 10}×` : '–');
+
+  const weeks = weeklyCompletions(state.tasks, state.meta);
+  $('#chartWeeks').innerHTML = weeks.some(week => week.count)
+    ? `<ol class="columns" aria-label="Assignments finished per week">${weeks.map(week => {
+        const max = Math.max(1, ...weeks.map(item => item.count));
+        const label = new Date(week.start).toLocaleDateString([], { month: 'short', day: 'numeric' });
+        return `<li aria-label="Week of ${label}: ${week.count} finished"><b>${week.count || ''}</b><i style="height:${Math.round((week.count / max) * 100)}%"></i><span>${label}</span></li>`;
+      }).join('')}</ol>`
+    : '<div class="empty-state"><p>Finish an assignment and this chart starts filling in.</p></div>';
+
+  const courses = courseTime(state.tasks, state.meta);
+  $('#chartCourses').innerHTML = courses.length
+    ? bars(courses.map(row => ({ label: row.course, value: row.doneMinutes + row.openMinutes, second: row.doneMinutes, text: `${hours(row.doneMinutes)} done · ${hours(row.openMinutes)} open` }))) +
+      '<p class="legend"><i class="second"></i> finished <i></i> still open</p>'
+    : '<div class="empty-state"><p>Add a Canvas file to see where your time goes.</p></div>';
+
+  $('#chartAccuracy').innerHTML = accuracy.length
+    ? bars(accuracy.map(row => ({ label: row.course, value: Math.max(row.estimate, row.actual), second: Math.min(row.estimate, row.actual), text: `planned ${hours(row.estimate)}, took ${hours(row.actual)} (${Math.round(row.ratio * 10) / 10}×)` })))
+    : '<div class="empty-state"><p>Nothing recorded yet. When you tick something off, tell the app how long it took.</p></div>';
 }
 
 function renderCourses(tasks) {
@@ -272,6 +351,9 @@ function toggleComplete(uid, source) {
     }
     if (!calm()) navigator.vibrate?.(left ? 12 : [12, 60, 24]);
     toast(left ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} ${left} to go.` : 'Everything is done. Enjoy the quiet.');
+    if (prefs.askTime) askTime(uid);
+  } else {
+    hideTimeCard();
   }
   clearTimeout(renderTimer);
   renderTimer = setTimeout(() => {
@@ -282,6 +364,44 @@ function toggleComplete(uid, source) {
     }
   }, animate ? 620 : 0);
 }
+// After finishing something: one tap to record how long it really took.
+let timeCardTimer;
+function hideTimeCard() { clearTimeout(timeCardTimer); $('#timeCard').hidden = true; }
+function askTime(uid) {
+  const estimate = effortOf(state.meta, uid);
+  $('#timeChoices').innerHTML = TIME_CHOICES.map(minutes =>
+    `<button type="button" class="${minutes === estimate ? 'planned' : ''}" data-took="${minutes}" data-took-uid="${escapeHtml(uid)}" aria-label="${hours(minutes)}${minutes === estimate ? ', what you planned' : ''}">${hours(minutes)}</button>`
+  ).join('');
+  $('#timeCard').hidden = false;
+  clearTimeout(timeCardTimer);
+  timeCardTimer = setTimeout(hideTimeCard, 12000);
+}
+function recordTime(uid, minutes) {
+  if (metaComplete(state.meta, uid)) { updateMeta(state.meta, uid, { actual: minutes }); saveState(); render(); }
+  hideTimeCard();
+  toast('Recorded. Your plans will get more accurate.');
+}
+
+async function exportReminders() {
+  const open = activeTasks().filter(task => !isComplete(task) && !isPastDue(task.due));
+  if (!open.length) { toast('No upcoming deadlines to remind you about.'); return; }
+  const text = buildReminderCalendar(open, { lead: prefs.lead });
+  const file = new File([text], 'canvas-compass-deadlines.ics', { type: 'text/calendar' });
+  // Phones: hand the file to the share sheet, where "Calendar" is one tap. Elsewhere: download it.
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Canvas Compass deadlines' }); return; }
+    catch (error) { if (error?.name === 'AbortError') return; }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  toast(`Saved ${plural(open.length, 'deadline')}. Open the file to add them to your calendar.`);
+}
+
 function openDialog(uid) {
   const task = state.tasks.find(t => t.uid === uid);
   if (!task) return;
@@ -300,6 +420,8 @@ $('#availableTime').value = String(prefs.minutes);
 $('#defaultTime').value = String(prefs.minutes);
 $('#themeSelect').value = prefs.theme;
 $('#effectsToggle').checked = prefs.effects;
+$('#askTimeToggle').checked = prefs.askTime;
+$('#leadSelect').value = prefs.lead;
 
 $('#fileInput').addEventListener('change', e => {
   if (e.target.files[0]) importFile(e.target.files[0]);
@@ -313,6 +435,10 @@ $('#defaultTime').addEventListener('change', e => {
 });
 $('#themeSelect').addEventListener('change', e => { prefs.theme = e.target.value; savePrefs(); applyTheme(); });
 $('#effectsToggle').addEventListener('change', e => { prefs.effects = e.target.checked; savePrefs(); });
+$('#askTimeToggle').addEventListener('change', e => { prefs.askTime = e.target.checked; savePrefs(); });
+$('#leadSelect').addEventListener('change', e => { prefs.lead = e.target.value; savePrefs(); });
+$('#remindersButton').addEventListener('click', exportReminders);
+$('#timeSkip').addEventListener('click', hideTimeCard);
 $('#openSync').addEventListener('click', () => $('#syncButton').click());
 $('#searchInput').addEventListener('input', renderAssignments);
 $('#statusFilter').addEventListener('change', renderAssignments);
@@ -320,6 +446,7 @@ document.addEventListener('click', e => {
   const complete = e.target.closest('[data-complete], .complete-action');
   if (complete) toggleComplete(complete.dataset.complete || complete.dataset.uid, complete);
   const edit = e.target.closest('[data-edit]'); if (edit) openDialog(edit.dataset.edit);
+  const took = e.target.closest('[data-took]'); if (took) recordTime(took.dataset.tookUid, Number(took.dataset.took));
   const calendar = e.target.closest('[data-calendar]'); if (calendar) toggleCalendar(calendars[Number(calendar.dataset.calendar)]);
 });
 document.addEventListener('keydown', e => {

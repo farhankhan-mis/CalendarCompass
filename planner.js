@@ -56,6 +56,9 @@ export function migrateState(raw) {
       completed: Boolean(entry.completed),
       effort: Number(entry.effort) > 0 ? Number(entry.effort) : DEFAULT_EFFORT,
       notes: String(entry.notes || ''),
+      // Minutes the work really took, and when it was finished (both optional).
+      actual: Number(entry.actual) > 0 ? Number(entry.actual) : null,
+      completedAt: entry.completed && !Number.isNaN(Date.parse(entry.completedAt)) ? new Date(entry.completedAt).toISOString() : null,
       updatedAt: entry.updatedAt || LEGACY_TIMESTAMP
     };
   }
@@ -126,11 +129,92 @@ export function setCalendarDeleted(tasks, source, deleted, now = nowIso()) {
 
 /** Changes a task's completion, effort, or notes and stamps the change. */
 export function updateMeta(meta, uid, changes, now = nowIso()) {
-  meta[uid] = {
-    completed: false, effort: DEFAULT_EFFORT, notes: '',
-    ...meta[uid], ...changes, updatedAt: now
+  const before = meta[uid];
+  const next = {
+    completed: false, effort: DEFAULT_EFFORT, notes: '', actual: null, completedAt: null,
+    ...before, ...changes, updatedAt: now
   };
-  return meta[uid];
+  // Finishing stamps the moment; reopening forgets it and the time it took.
+  if (next.completed && !before?.completed) next.completedAt = changes.completedAt || now;
+  if (!next.completed) { next.completedAt = null; next.actual = null; }
+  meta[uid] = next;
+  return next;
+}
+
+/**
+ * Learns how long work really takes compared with the estimates, from finished tasks
+ * where the student recorded the actual time. Uses the median ratio, so one odd task
+ * does not skew it, per course (2+ samples) and overall (3+ samples), kept within 0.5x-2.5x.
+ */
+export function learnFactors(tasks, meta) {
+  const byCourse = new Map(), all = [];
+  for (const task of tasks) {
+    const entry = meta[task.uid];
+    if (task.deleted || !entry?.completed || !(entry.actual > 0)) continue;
+    const ratio = entry.actual / (Number(entry.effort) || DEFAULT_EFFORT);
+    all.push(ratio);
+    if (!byCourse.has(task.course)) byCourse.set(task.course, []);
+    byCourse.get(task.course).push(ratio);
+  }
+  const median = list => {
+    const sorted = [...list].sort((a, b) => a - b), mid = sorted.length >> 1;
+    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  };
+  const bound = value => Math.min(2.5, Math.max(0.5, value));
+  const courses = {};
+  for (const [course, list] of byCourse) if (list.length >= 2) courses[course] = bound(median(list));
+  return { overall: all.length >= 3 ? bound(median(all)) : 1, courses, samples: all.length };
+}
+
+/** The estimate for a task, corrected by what was learned, rounded to 5 minutes. */
+export function expectedMinutes(task, meta, factors = null) {
+  const factor = factors?.courses?.[task.course] ?? factors?.overall ?? 1;
+  return Math.max(5, Math.round((effortOf(meta, task.uid) * factor) / 5) * 5);
+}
+
+/**
+ * Spreads open work over the coming days, earliest deadline first, never planning more
+ * than `minutesPerDay` on a day and never planning a task after its deadline if it can
+ * be avoided. Earliest-deadline-first is the ordering that meets every deadline whenever
+ * meeting them all is possible, so anything left over is a real overload, reported in
+ * `atRisk` with how many minutes do not fit. Looks two weeks ahead so that a big task due
+ * early next week starts this week; returns the first `days` days.
+ */
+export function buildWeekPlan(openTasks, meta, minutesPerDay, now = Date.now(), factors = null, days = 7) {
+  const horizon = days * 2;
+  const first = startOfDay(now);
+  const slots = Array.from({ length: horizon }, (_, index) => {
+    const date = new Date(first);
+    date.setDate(first.getDate() + index);
+    return { date: date.toISOString(), items: [], planned: 0, capacity: minutesPerDay };
+  });
+  const place = (task, need, from, to, late) => {
+    for (let index = from; index <= to && need > 0; index++) {
+      const slot = slots[index];
+      const minutes = Math.min(need, slot.capacity - slot.planned);
+      if (minutes <= 0) continue;
+      slot.items.push({ task, minutes, late });
+      slot.planned += minutes;
+      need -= minutes;
+    }
+    return need;
+  };
+  const atRisk = [];
+  let needed = 0;
+  const queue = [...openTasks].sort((a, b) => new Date(a.due) - new Date(b.due));
+  for (const task of queue) {
+    const dueIn = daysUntil(task.due, now);
+    if (dueIn >= horizon) continue;
+    const need = expectedMinutes(task, meta, factors);
+    if (dueIn < days) needed += need;
+    const lastDay = Math.max(0, dueIn);
+    const short = place(task, need, 0, lastDay, dueIn < 0);
+    if (short > 0) {
+      if (dueIn >= 0) atRisk.push({ task, shortBy: short });
+      place(task, short, lastDay + 1, horizon - 1, true);
+    }
+  }
+  return { days: slots.slice(0, days), atRisk, needed, capacity: minutesPerDay * days, overloaded: atRisk.length > 0 };
 }
 
 /** Marks a task removed (or restores it) without dropping the record, so the change can sync. */

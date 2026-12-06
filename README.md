@@ -36,11 +36,14 @@ runs the parser, planner, and sync tests.
 - `supabase/002_invites_limits_account_deletion.sql`: invite list, per-account storage cap, and account deletion
 - `supabase/003_two_step_sign_in.sql`: makes the database require the authenticator code for accounts that switched two-step sign-in on
 - `supabase/004_calendar_source.sql`: lets the list of imported files sync between devices
+- `supabase/005_time_tracking.sql`: lets time taken and finish times sync between devices
+- `insights.js`: the numbers behind the Insights tab
+- `reminders.js`: builds the calendar file of deadline alerts
 - `password-check.js`: rules for new passwords, including the leaked-password check
 - `privacy.html`: plain-language privacy page linked from the sync dialog
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable, offline-capable PWA
 - `serve.mjs`: local development server
-- `test-parser.mjs`, `test-planner.mjs`, `test-sync.mjs`: tests
+- `test-parser.mjs`, `test-planner.mjs`, `test-sync.mjs`, `test-insights.mjs`: tests, run on every push by `.github/workflows/test.yml`
 
 ## Phone access
 
@@ -116,17 +119,32 @@ Each assignment, and each assignment's completion/effort/notes, is merged separa
 
 ## Tabs
 
-- **Today:** the next move, today's plan, and course totals.
+- **Today:** the next move, the week's plan, and course totals.
+- **Insights:** completed work per week, on-time rate, streak, time by course, and how estimates compared with reality.
 - **Assignments:** the full list with search and filters.
 - **Calendars:** add a Canvas file and see each import. Removing an import removes the assignments it brought in, and Restore brings them back. Imports are identified only by when they were added; the file name is never kept, because a Canvas download can carry the private feed token in its name. Run `supabase/004_calendar_source.sql` once so the list matches on every device; until then sync works as before and each device only knows its own imports.
-- **Settings:** sync and account, default study time, theme, celebration effects, install, and erasing the device copy. Settings stay on the device.
+- **Settings:** sync and account, default study time, theme, celebration effects, the "how long did it take?" prompt, deadline reminders, install, and erasing the device copy. Settings stay on the device.
+
+## The week plan
+
+The plan spreads open work over the next seven days, earliest deadline first, never more than your study time per day, and looks a second week ahead so that large work due early next week starts this week. Earliest-deadline-first meets every deadline whenever that is possible at all, so anything that still does not fit is a real overload: the app says which assignments are short and by how much.
+
+After ticking something off, one tap records how long it really took. The planner compares that with the estimate and uses the median ratio, per course (two or more records) and overall (three or more), limited to 0.5×–2.5×, to correct future plans. Run `supabase/005_time_tracking.sql` once so these records sync; until then sync works as before and they stay on the device where they were recorded.
+
+## Deadline reminders
+
+Settings → Deadline reminders writes your open deadlines to a calendar file with an alert on each (the evening before, 24 hours before, or 2 hours before) and hands it to the phone's share sheet, or downloads it on a computer. The phone's own calendar delivers the alerts, so they arrive with the app closed and nothing is sent to a server. Event ids are stable, so adding the file again after a new import updates the same events in most calendar apps.
+
+## Accessibility
+
+Built toward WCAG 2.1 AA: a skip link, focus moved to the page heading on every tab change, visible focus rings, text alternatives for every chart value, status messages announced to screen readers, 44-pixel tap targets on the controls used most, reduced-motion support, and light and dark themes. Not yet audited with a screen reader by a person who relies on one.
 
 ## Saved data format (version 3)
 
 Stored under the `canvas-compass-v1` key; older data is upgraded automatically on load.
 
 - `tasks[]`: `uid`, `title`, `course`, `description`, `url`, `due`, `source`, `updatedAt`, `deleted`
-- `meta[uid]`: `completed`, `effort`, `notes`, `updatedAt`
+- `meta[uid]`: `completed`, `effort`, `notes`, `actual` (minutes it really took), `completedAt`, `updatedAt`
 
 `updatedAt` changes only when a record's content changes, and removing an assignment sets `deleted` instead of erasing it. Both exist so that two devices can later merge their copies record by record, newest change winning.
 
@@ -134,7 +152,8 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
 
 - Imports and merges updated Canvas calendar exports
 - Shows deadlines, overdue work, course totals, and seven-day workload
-- Builds a priority-based daily study plan using available time
+- Builds a seven-day study plan from deadlines and available time, warns when the week is overloaded, and learns from recorded times
+- Shows progress charts and exports deadline reminders to the phone's calendar
 - Tracks completion, effort estimates, and notes locally
 - Lets you remove (and restore) calendar entries that are not real assignments
 - Links back to Canvas when the calendar event includes a URL
@@ -147,6 +166,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
 4. Ready for friends and family: invite list, storage cap, account deletion, privacy page (version 0.4)
 5. ~~Stronger passwords, two-step sign-in, sign out everywhere, new look, check-off effects~~ (version 0.5)
 6. ~~Tabs (Today, Assignments, Calendars, Settings) and removing a calendar added by mistake~~ (version 0.6)
-7. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
+7. ~~Week planner with overload warnings and learned estimates, Insights tab, deadline reminders, accessibility pass, tests on every push~~ (version 0.7)
+8. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 
 Canvas calendar feeds may not include full instructions or submission status. A future Claude integration can summarize assignment details that the student deliberately provides, without exposing the private calendar URL.
