@@ -4,14 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <meta name="theme-color" content="#5b5bd6">
+  <meta name="theme-color" content="#f3eee3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12161c" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <title>Privacy · Canvas Compass</title>
   <link rel="stylesheet" href="styles.css">
   <style>
     .privacy { max-width: 720px; margin: 0 auto; padding: 8px 0 60px; line-height: 1.65; }
-    .privacy h1 { font: 500 40px Georgia, serif; margin: 28px 0 8px; }
-    .privacy h2 { font: 500 23px Georgia, serif; margin: 34px 0 8px; }
+    .privacy h1 { font: 400 44px var(--serif); letter-spacing: -.02em; margin: 34px 0 8px; }
+    .privacy h2 { font: 400 24px var(--serif); margin: 36px 0 8px; padding-top: 18px; border-top: 1px solid var(--line); }
     .privacy p, .privacy li { color: var(--ink); font-size: 16px; }
     .privacy ul { padding-left: 22px; }
     .privacy .lead { color: var(--muted); }
@@ -20,7 +21,7 @@
 <body>
   <main class="shell">
     <header class="topbar">
-      <a class="brand" href="./">Canvas <span>Compass</span></a>
+      <a class="brand" href="./"><span>Canvas <em>Compass</em></span></a>
       <div class="header-actions"><a class="text-button" href="./">Back to the app</a></div>
     </header>
 
@@ -39,6 +40,13 @@
         <li>what you add yourself: whether it is complete, your effort estimate, and your notes.</li>
       </ul>
       <p>The following is <strong>never</strong> uploaded: the calendar file itself, assignment descriptions, your Canvas password, and your private Canvas calendar-feed address. The app never asks for the last two.</p>
+
+      <h2>How your account is protected</h2>
+      <ul>
+        <li>New passwords must be at least 12 characters and are checked against a public list of passwords found in data leaks (Have I Been Pwned). For that check, only the first five characters of a scrambled fingerprint of the password are sent; the password itself never leaves your device.</li>
+        <li>You can turn on two-step sign-in, which also asks for a code from an authenticator app on your phone.</li>
+        <li>"Sign out on all my devices" cuts off every device at once if a phone is lost.</li>
+      </ul>
 
       <h2>Who can see it</h2>
       <ul>

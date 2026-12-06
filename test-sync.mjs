@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { emptyState, mergeImport, setDeleted, updateMeta, LEGACY_TIMESTAMP } from './planner.js';
 import { emptySyncState, normalizeSyncState, pendingRows, runSync, taskToRow } from './sync-core.js';
 import { ApiError, OfflineError, checkConfig, createClient } from './supabase-client.js';
+import { checkNewPassword, timesLeaked, weakness } from './password-check.js';
+import { createHash } from 'node:crypto';
+const suffixOf = async text => createHash('sha1').update(text).digest('hex').toUpperCase().slice(5);
 
 // --- A stand-in for the database that follows the same rules as supabase/schema.sql ---
 function fakeServer() {
@@ -289,6 +292,80 @@ const KEY = 'sb_publishable_test';
   const fresh = createClient({ url: 'https://abc.supabase.co', key: KEY, fetch: net.fetch, storage: memoryStorage() });
   assert.equal((await fresh.signUp('new@example.edu', 'long enough')).id, 'user-1');
   await assert.rejects(fresh.signUp('pending@example.edu', 'long enough'), /email confirmation/);
+}
+
+// --- Two-step sign-in ------------------------------------------------------------
+{
+  const token = aal => `h.${Buffer.from(JSON.stringify({ aal })).toString('base64url')}.s`;
+  const user = verified => ({ id: 'user-1', email: 'student@example.edu', factors: verified ? [{ id: 'f1', factor_type: 'totp', status: 'verified' }] : [{ id: 'old', factor_type: 'totp', status: 'unverified' }] });
+  let enrolled = false;
+  const storage = memoryStorage();
+  const net = fakeFetch(request => {
+    const path = new URL(request.url).pathname + new URL(request.url).search;
+    if (path.includes('grant_type=password')) return { json: { access_token: token('aal1'), refresh_token: 'r1', expires_in: 3600, user: user(enrolled) } };
+    if (path === '/auth/v1/user') return { json: user(enrolled) };
+    if (path === '/auth/v1/factors' && request.method === 'POST') return { json: { id: 'f1', type: 'totp', totp: { qr_code: '<svg/>', secret: 'ABC', uri: 'otpauth://totp/x' } } };
+    if (path === '/auth/v1/factors/f1/challenge') return { json: { id: 'c1' } };
+    if (path === '/auth/v1/factors/f1/verify') {
+      if (request.body.code !== '123456') return { status: 422, json: { msg: 'Invalid TOTP code entered' } };
+      enrolled = true;
+      return { json: { access_token: token('aal2'), refresh_token: 'r2', expires_in: 3600, user: user(true) } };
+    }
+    return { status: 204 };
+  });
+  const client = createClient({ url: 'https://abc.supabase.co', key: KEY, fetch: net.fetch, storage });
+
+  // An account without two-step is fully signed in by its password.
+  await client.signIn('student@example.edu', 'a long password');
+  assert.equal(client.twoStep, false);
+  assert.equal(client.needsCode, false);
+
+  // Switching it on: stale attempts are cleared, then a wrong code changes nothing.
+  const setup = await client.startTwoStep();
+  assert.deepEqual(setup, { factorId: 'f1', qr: '<svg/>', secret: 'ABC', uri: 'otpauth://totp/x' });
+  assert.ok(net.requests.some(r => r.method === 'DELETE' && r.url.endsWith('/auth/v1/factors/old')));
+  assert.deepEqual(net.requests.at(-1).body, { factor_type: 'totp', friendly_name: 'Authenticator app', issuer: 'Canvas Compass' });
+  await assert.rejects(client.checkTwoStep('000000', setup.factorId), ApiError);
+  assert.equal(client.twoStep, false);
+  await client.checkTwoStep('123456', setup.factorId);
+  assert.deepEqual(net.requests.at(-1).body, { challenge_id: 'c1', code: '123456' });
+  assert.equal(client.twoStep, true);
+  assert.equal(client.needsCode, false);
+
+  // The next password sign-in is only half done until the code is entered.
+  const second = createClient({ url: 'https://abc.supabase.co', key: KEY, fetch: net.fetch, storage: memoryStorage() });
+  await second.signIn('student@example.edu', 'a long password');
+  assert.equal(second.needsCode, true);
+  await second.checkTwoStep('123456');
+  assert.equal(second.needsCode, false);
+
+  await client.removeTwoStep();
+  assert.equal(net.requests.at(-1).method, 'DELETE');
+  assert.ok(net.requests.at(-1).url.endsWith('/auth/v1/factors/f1'));
+  assert.equal(client.twoStep, false);
+
+  await client.signOutEverywhere();
+  assert.ok(net.requests.at(-1).url.endsWith('/auth/v1/logout?scope=global'));
+  assert.equal(client.user, null);
+}
+
+// --- Password rules ----------------------------------------------------------------
+{
+  assert.match(weakness('short', 'a@b.c'), /at least 12/);
+  assert.match(weakness('aaaaaaaaaaaaaa', 'a@b.c'), /repeats/);
+  assert.match(weakness('farhan-is-great-99', 'Farhan@example.edu'), /email name/);
+  assert.equal(weakness('correct horse battery', 'farhan@example.edu'), '');
+
+  // SHA-1("password") = 5BAA6 1E4C9B93F3F0682250B6CF8331B7EE68FD8
+  const seen = [];
+  const leakList = async url => { seen.push(url); return { ok: true, text: async () => '0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:9545824\r\n' }; };
+  assert.equal(await timesLeaked('password', { fetch: leakList }), 9545824);
+  assert.deepEqual(seen, ['https://api.pwnedpasswords.com/range/5BAA6'], 'only the first five characters of the fingerprint are sent');
+  assert.equal(await timesLeaked('correct horse battery', { fetch: leakList }), 0);
+  assert.equal(await timesLeaked('password', { fetch: async () => { throw new Error('offline'); } }), 0, 'an unreachable list does not block sign-up');
+  assert.match(await checkNewPassword('password', 'a@b.c', { fetch: leakList }), /at least 12/);
+  assert.match(await checkNewPassword('passwordpassword', 'a@b.c', { fetch: async () => ({ ok: true, text: async () => `${await suffixOf('passwordpassword')}:3` }) }), /data leak/);
+  assert.equal(await checkNewPassword('correct horse battery', 'a@b.c', { fetch: leakList }), '');
 }
 
 console.log('Sync tests passed.');

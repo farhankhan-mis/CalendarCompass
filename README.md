@@ -30,6 +30,8 @@ runs the parser, planner, and sync tests.
 - `sync-ui.js`: sign-in dialog, status line, and sync scheduling
 - `supabase/schema.sql`: database tables and row-level security
 - `supabase/002_invites_limits_account_deletion.sql`: invite list, per-account storage cap, and account deletion
+- `supabase/003_two_step_sign_in.sql`: makes the database require the authenticator code for accounts that switched two-step sign-in on
+- `password-check.js`: rules for new passwords, including the leaked-password check
 - `privacy.html`: plain-language privacy page linked from the sync dialog
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable, offline-capable PWA
 - `serve.mjs`: local development server
@@ -51,7 +53,7 @@ The service worker serves the saved copy first and refreshes it in the backgroun
 - Sync is off unless `config.js` is filled in and you sign in. When it is on, each assignment's title, course, due date, and link, plus your completion, effort, and notes, are stored in your own Supabase project. The `.ics` file and assignment descriptions are never uploaded.
 - "Delete my account and synced data" in the sync dialog removes the login and everything it synced. Signing out keeps the device copy.
 - Whoever runs the Supabase project can see synced data in its dashboard. `privacy.html` tells users this in plain words.
-- A Content-Security-Policy limits network access to this site and `*.supabase.co`.
+- A Content-Security-Policy limits network access to this site, `*.supabase.co`, and `api.pwnedpasswords.com` (the leaked-password list; only the first five characters of a password's SHA-1 fingerprint are sent to it).
 
 ## Set up sync (optional)
 
@@ -89,6 +91,20 @@ Things to know while there is no email-sending service:
 
 Opening this to a school needs more than this: an email-sending service (for password resets and verified addresses) and the school's own IT and privacy review.
 
+## Account security
+
+- **Passwords.** New passwords need 12 or more characters and are refused if they appear in the Have I Been Pwned list of leaked passwords. The app enforces this; to make Supabase enforce the length too, set the minimum password length to 12 under Authentication > Sign In / Providers > Email.
+- **Two-step sign-in.** Anyone can switch it on in the sync dialog and link an authenticator app. Run `supabase/003_two_step_sign_in.sql` once in SQL Editor so the database itself refuses a password-only sign-in for those accounts. Without that file the app still asks for the code, but the database does not insist on it.
+- **Sign out on all my devices.** Ends every sign-in for the account. A device that is already open can keep syncing for up to an hour, until its current pass expires.
+- **Show / Hide** beside each password box.
+
+If someone loses the phone with their authenticator app, reset them from SQL Editor (they can then sign in with their password and switch it on again):
+
+```sql
+delete from auth.mfa_factors
+where user_id = (select id from auth.users where email = 'their@email.example');
+```
+
 ## How sync resolves conflicts
 
 Each assignment, and each assignment's completion/effort/notes, is merged separately. The most recently changed copy wins, judged by the device clock at the time of the change, and the database refuses to replace a newer row with an older one. Changes made offline are uploaded on the next launch or when the connection returns.
@@ -117,6 +133,8 @@ Stored under the `canvas-compass-v1` key; version 1 data is upgraded automatical
 2. ~~Optional sign-in and cross-device sync with Supabase~~ (done, version 0.3)
 3. ~~HTTPS deployment on GitHub Pages and iPhone install~~ (done; Android install still untested)
 4. Ready for friends and family: invite list, storage cap, account deletion, privacy page (version 0.4)
-5. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
+5. ~~Stronger passwords, two-step sign-in, sign out everywhere, new look, check-off effects~~ (version 0.5)
+6. Next: tabs (Today, Assignments, Calendars, Settings) and removing a calendar added by mistake.
+7. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 
 Canvas calendar feeds may not include full instructions or submission status. A future Claude integration can summarize assignment details that the student deliberately provides, without exposing the private calendar URL.

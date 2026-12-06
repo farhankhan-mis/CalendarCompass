@@ -7,7 +7,9 @@ import {
 import { initSync } from './sync-ui.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
-const COLORS = ['#5b5bd6', '#0f8a72', '#d66b36', '#9b51a0', '#2878b5', '#bd8b21'];
+const COLORS = ['#c4432a', '#1f7a63', '#3b6fb0', '#b28026', '#8a57a8', '#5f7d2e'];
+const CHEERS = ['Done.', 'Checked off.', 'One less thing.', 'Nice work.', 'Off the list.'];
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const $ = selector => document.querySelector(selector);
 const state = loadState();
 let installPrompt;
@@ -56,7 +58,9 @@ function render() {
   const open = tasks.filter(task => !isComplete(task));
   $('#weekCount').textContent = open.filter(task => +new Date(task.due) >= now && +new Date(task.due) <= nextWeek).length;
   $('#overdueCount').textContent = open.filter(isOverdue).length;
-  $('#completedCount').textContent = tasks.filter(isComplete).length;
+  const completed = tasks.filter(isComplete).length;
+  $('#completedCount').textContent = completed;
+  $('#progressBar').style.width = tasks.length ? `${Math.round((completed / tasks.length) * 100)}%` : '0';
   const minutes = open.filter(t => +new Date(t.due) <= nextWeek).reduce((sum, task) => sum + effort(task), 0);
   $('#workload').textContent = minutes < 60 ? `${minutes}m` : `${Math.round(minutes / 6) / 10}h`;
   renderNextMove(open);
@@ -128,9 +132,69 @@ async function importFile(file) {
   render();
 }
 
-function toggleComplete(uid) {
-  updateMeta(state.meta, uid, { completed: !metaComplete(state.meta, uid) });
-  saveState(); render();
+// A small spray of confetti from a point on screen.
+function burst(x, y, count = 12) {
+  if (calm.matches) return;
+  const box = document.createElement('div');
+  box.className = 'burst';
+  box.style.left = `${x}px`; box.style.top = `${y}px`;
+  for (let n = 0; n < count; n++) {
+    const piece = document.createElement('i');
+    const angle = (n / count) * Math.PI * 2 + Math.random() * 0.6;
+    const reach = 34 + Math.random() * 46;
+    piece.style.setProperty('--dx', `${Math.cos(angle) * reach}px`);
+    piece.style.setProperty('--dy', `${Math.sin(angle) * reach - 14}px`);
+    piece.style.setProperty('--spin', `${Math.round(Math.random() * 360 - 180)}deg`);
+    piece.style.setProperty('--c', COLORS[n % COLORS.length]);
+    piece.style.setProperty('--r', n % 2 ? '50%' : '1px');
+    piece.style.setProperty('--t', `${520 + Math.round(Math.random() * 260)}ms`);
+    box.append(piece);
+  }
+  document.body.append(box);
+  setTimeout(() => box.remove(), 900);
+}
+let toastTimer;
+function toast(text) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+let renderTimer;
+function toggleComplete(uid, source) {
+  const done = !metaComplete(state.meta, uid);
+  updateMeta(state.meta, uid, { completed: done });
+  saveState();
+
+  // Show the result on the spot, then redraw the lists once the animation has played.
+  const row = source?.closest('.assignment-row, .next-move');
+  if (row) {
+    row.classList.toggle('done', done && row.matches('.assignment-row'));
+    row.classList.toggle('just-done', done);
+    const check = row.querySelector('.check-button');
+    if (check) check.textContent = done ? '✓' : '';
+  }
+  if (done) {
+    const left = activeTasks().filter(task => !isComplete(task)).length;
+    const spot = (row?.querySelector('.check-button') || source)?.getBoundingClientRect();
+    if (spot) burst(spot.left + spot.width / 2, spot.top + spot.height / 2, left ? 12 : 22);
+    if (!left && !calm.matches) {
+      setTimeout(() => burst(innerWidth * 0.3, innerHeight * 0.35, 22), 160);
+      setTimeout(() => burst(innerWidth * 0.7, innerHeight * 0.3, 22), 320);
+    }
+    navigator.vibrate?.(left ? 12 : [12, 60, 24]);
+    toast(left ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} ${left} to go.` : 'Everything is done. Enjoy the quiet.');
+  }
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(() => {
+    render();
+    if (done && !calm.matches) {
+      const count = $('#completedCount');
+      count.classList.remove('bump'); void count.offsetWidth; count.classList.add('bump');
+    }
+  }, done && row && !calm.matches ? 620 : 0);
 }
 function openDialog(uid) {
   const task = state.tasks.find(t => t.uid === uid);
@@ -154,7 +218,7 @@ $('#searchInput').addEventListener('input', renderAssignments);
 $('#statusFilter').addEventListener('change', renderAssignments);
 document.addEventListener('click', e => {
   const complete = e.target.closest('[data-complete], .complete-action');
-  if (complete) toggleComplete(complete.dataset.complete || complete.dataset.uid);
+  if (complete) toggleComplete(complete.dataset.complete || complete.dataset.uid, complete);
   const edit = e.target.closest('[data-edit]'); if (edit) openDialog(edit.dataset.edit);
 });
 document.addEventListener('keydown', e => {

@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Canvas Compass turns a Canvas calendar export into a focused study plan.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <meta name="theme-color" content="#5b5bd6">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co https://api.pwnedpasswords.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#f3eee3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12161c" media="(prefers-color-scheme: dark)">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Compass">
@@ -18,7 +19,15 @@
 <body>
   <main class="shell">
     <header class="topbar">
-      <a class="brand" href="#">Canvas <span>Compass</span></a>
+      <a class="brand" href="#">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <path class="needle-north" d="M16 4.5 19.2 16h-6.4z"/>
+          <path class="needle-south" d="M16 27.5 12.8 16h6.4z"/>
+          <circle cx="16" cy="16" r="1.6" class="needle-pin"/>
+        </svg>
+        <span>Canvas <em>Compass</em></span>
+      </a>
       <div class="header-actions">
         <p id="privacyStatus">Private · stored on this device</p>
         <button id="syncButton" class="text-button" type="button" hidden>Sync devices</button>
@@ -29,18 +38,20 @@
 
     <section class="hero">
       <div>
-        <p class="eyebrow">YOUR SCHOOLWORK, MADE MANAGEABLE</p>
-        <h1>Know what to do next.</h1>
+        <p class="eyebrow">Your schoolwork, made manageable</p>
+        <h1>Know what to do <em>next.</em></h1>
         <p class="hero-copy">Import your Canvas calendar and turn scattered deadlines into a clear, realistic plan.</p>
       </div>
-      <div class="date-card">
+      <div class="date-card" aria-label="Today">
         <span id="todayLabel"></span>
         <strong id="todayDate"></strong>
       </div>
     </section>
 
     <section id="importPanel" class="import-panel">
-      <div class="import-icon" aria-hidden="true">↥</div>
+      <div class="import-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
       <div>
         <h2>Import your Canvas calendar</h2>
         <p>Choose the <strong>.ics</strong> file you downloaded from Canvas. It stays in this browser.</p>
@@ -51,16 +62,19 @@
 
     <section id="dashboard" class="dashboard" hidden>
       <div class="summary-grid">
-        <article class="summary-card accent"><span>Due next 7 days</span><strong id="weekCount">0</strong></article>
-        <article class="summary-card"><span>Estimated workload</span><strong id="workload">0h</strong></article>
-        <article class="summary-card"><span>Completed</span><strong id="completedCount">0</strong></article>
+        <article class="summary-card"><span>Due in 7 days</span><strong id="weekCount">0</strong></article>
+        <article class="summary-card"><span>Workload</span><strong id="workload">0h</strong></article>
+        <article class="summary-card good">
+          <span>Completed</span><strong id="completedCount">0</strong>
+          <div class="progress" role="img" aria-label="Share of assignments completed"><i id="progressBar"></i></div>
+        </article>
         <article class="summary-card warning"><span>Overdue</span><strong id="overdueCount">0</strong></article>
       </div>
 
       <div class="workspace-grid">
         <section class="panel focus-panel">
           <div class="panel-heading">
-            <div><p class="eyebrow">SMART PRIORITY</p><h2>Your next move</h2></div>
+            <div><p class="eyebrow">Smart priority</p><h2>Your next move</h2></div>
             <button id="reimportButton" class="text-button" type="button">Import updated file</button>
           </div>
           <div id="nextMove" class="next-move"></div>
@@ -79,14 +93,14 @@
         </section>
 
         <aside class="panel course-panel">
-          <div class="panel-heading"><div><p class="eyebrow">AT A GLANCE</p><h2>Courses</h2></div></div>
+          <div class="panel-heading"><div><p class="eyebrow">At a glance</p><h2>Courses</h2></div></div>
           <div id="courseList" class="course-list"></div>
         </aside>
       </div>
 
       <section class="panel assignments-panel">
         <div class="panel-heading assignments-heading">
-          <div><p class="eyebrow">ALL COURSEWORK</p><h2>Assignments</h2></div>
+          <div><p class="eyebrow">All coursework</p><h2>Assignments</h2></div>
           <div class="filters">
             <input id="searchInput" type="search" placeholder="Search assignments" aria-label="Search assignments">
             <select id="statusFilter" aria-label="Filter by status">
@@ -103,10 +117,12 @@
     </section>
   </main>
 
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
   <dialog id="taskDialog">
     <form id="taskForm" method="dialog">
       <button id="dialogClose" class="dialog-close" type="button" aria-label="Close without saving">×</button>
-      <p class="eyebrow">PLAN THIS TASK</p>
+      <p class="eyebrow">Plan this task</p>
       <h2 id="dialogTitle"></h2>
       <input id="dialogUid" type="hidden">
       <label>Estimated effort
@@ -118,44 +134,96 @@
         </select>
       </label>
       <label>Notes<textarea id="notesInput" rows="4" placeholder="Add requirements, links, or your next step…"></textarea></label>
-      <button class="primary-button save-button" value="default" type="submit">Save task</button>
-      <button id="removeButton" class="text-button remove-button" type="button">Remove from list</button>
+      <button class="primary-button wide" value="default" type="submit">Save task</button>
+      <button id="removeButton" class="quiet-button" type="button">Remove from list</button>
     </form>
   </dialog>
 
   <dialog id="syncDialog">
     <div class="sync-body">
       <button id="syncClose" class="dialog-close" type="button" aria-label="Close">×</button>
-      <p class="eyebrow">OPTIONAL</p>
+      <p class="eyebrow">Optional</p>
       <h2>Sync across devices</h2>
+
       <section id="syncSignedOut">
-        <p class="sync-copy">Sign in to keep your phone and computer in step. Titles, courses, due dates, links, completion, effort and notes are saved to your private account. The Canvas file and assignment descriptions never leave this device. Without signing in, everything stays here as before.</p>
+        <p class="sync-copy">Sign in to keep your phone and computer in step. Titles, courses, due dates, links, completion, effort and notes are saved to your private account. The Canvas file and assignment descriptions never leave this device.</p>
         <form id="passwordForm">
-          <label>Email<input id="emailInput" type="email" autocomplete="username" required></label>
-          <label>Password<input id="passwordInput" type="password" autocomplete="current-password" required></label>
-          <button class="primary-button save-button" type="submit">Sign in</button>
-          <button id="createAccount" class="text-button remove-button" type="button">Create a new account</button>
-          <p class="sync-hint">New here? Enter an email and a password of 8 or more characters, then choose "Create a new account". Use the same sign-in on each device to link them. The person who runs this copy of Canvas Compass can see synced data as its administrator. <a href="privacy.html" target="_blank" rel="noopener">Privacy details</a></p>
-          <button id="useEmailLink" class="text-button remove-button" type="button">Forgot password? Email me a sign-in link</button>
+          <label for="emailInput">Email</label>
+          <input id="emailInput" type="email" autocomplete="username" required>
+          <label for="passwordInput">Password</label>
+          <div class="password-field">
+            <input id="passwordInput" type="password" autocomplete="current-password" required>
+            <button class="reveal" type="button" data-reveal="passwordInput" aria-pressed="false">Show</button>
+          </div>
+          <button class="primary-button wide" type="submit">Sign in</button>
+          <button id="createAccount" class="secondary-button wide" type="button">Create a new account</button>
+          <p class="sync-hint">New here? Enter your email and a password of 12 or more characters, then choose "Create a new account". Use the same sign-in on each device to link them. The person who runs this copy of Canvas Compass can see synced data as its administrator. <a href="privacy.html" target="_blank" rel="noopener">Privacy details</a></p>
+          <button id="useEmailLink" class="quiet-button" type="button">Forgot password? Email me a sign-in link</button>
         </form>
         <form id="codeForm" hidden>
-          <label>Code or sign-in link from the email<input id="codeInput" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></label>
+          <label for="codeInput">Code or sign-in link from the email</label>
+          <input id="codeInput" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required>
           <p class="sync-hint">On this device you can simply open the link in the email. In an installed phone app, press and hold the link, copy it, and paste it here.</p>
-          <button class="primary-button save-button" type="submit">Sign in</button>
-          <button id="changeEmail" class="text-button remove-button" type="button">Use a different email</button>
+          <button class="primary-button wide" type="submit">Sign in</button>
+          <button id="changeEmail" class="quiet-button" type="button">Use a different email</button>
         </form>
       </section>
+
+      <section id="syncTwoStep" hidden>
+        <form id="twoStepForm">
+          <p class="sync-copy">Password accepted for <strong id="twoStepEmail"></strong>. This account uses two-step sign-in: open your authenticator app and enter the 6-digit code for Canvas Compass.</p>
+          <label for="twoStepCode">6-digit code</label>
+          <input id="twoStepCode" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+          <button class="primary-button wide" type="submit">Continue</button>
+          <button id="twoStepCancel" class="quiet-button" type="button">Cancel and sign out</button>
+          <p class="sync-hint">Lost the phone with your authenticator app? Ask the person who shared Canvas Compass with you to reset your two-step sign-in.</p>
+        </form>
+      </section>
+
       <section id="syncSignedIn" hidden>
         <p class="sync-copy">Signed in as <strong id="syncEmail"></strong><br><span id="syncDetail"></span></p>
-        <button id="syncNow" class="primary-button save-button" type="button">Sync now</button>
+        <button id="syncNow" class="primary-button wide" type="button">Sync now</button>
+
+        <h3 class="group-title">Security</h3>
         <form id="setPasswordForm">
-          <label>Set or change your password<input id="newPasswordInput" type="password" autocomplete="new-password" minlength="8" required></label>
-          <button class="text-button remove-button" type="submit">Save password</button>
+          <label for="newPasswordInput">Change your password</label>
+          <div class="password-field">
+            <input id="newPasswordInput" type="password" autocomplete="new-password" minlength="12" required>
+            <button class="reveal" type="button" data-reveal="newPasswordInput" aria-pressed="false">Show</button>
+          </div>
+          <button class="secondary-button wide" type="submit">Save password</button>
         </form>
-        <button id="signOutButton" class="text-button remove-button" type="button">Sign out</button>
-        <button id="deleteCloudButton" class="text-button remove-button" type="button">Delete my account and synced data</button>
+
+        <div id="twoStepOff" class="setting">
+          <p class="sync-hint">Two-step sign-in asks for a code from an authenticator app on your phone as well as your password, so a stolen password alone is not enough.</p>
+          <button id="twoStepStart" class="secondary-button wide" type="button">Turn on two-step sign-in</button>
+        </div>
+        <form id="twoStepSetup" class="setting" hidden>
+          <ol class="steps">
+            <li>Install an authenticator app, such as Google Authenticator or Microsoft Authenticator.</li>
+            <li>Scan this picture with the app. If the app is on this phone, tap "Open in my authenticator app" instead.</li>
+            <li>Type the 6-digit code the app shows.</li>
+          </ol>
+          <img id="twoStepQr" class="qr" alt="QR code to scan with your authenticator app" width="176" height="176">
+          <a id="twoStepLink" class="secondary-button wide">Open in my authenticator app</a>
+          <p class="sync-hint">Cannot scan? Type this key into the app by hand: <code id="twoStepSecret"></code></p>
+          <label for="twoStepSetupCode">6-digit code</label>
+          <input id="twoStepSetupCode" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+          <button class="primary-button wide" type="submit">Turn on</button>
+          <button id="twoStepSetupCancel" class="quiet-button" type="button">Cancel</button>
+        </form>
+        <div id="twoStepOn" class="setting" hidden>
+          <p class="setting-on">Two-step sign-in is on</p>
+          <button id="twoStepRemove" class="quiet-button" type="button">Turn off two-step sign-in</button>
+        </div>
+
+        <h3 class="group-title">Account</h3>
+        <button id="signOutButton" class="secondary-button wide" type="button">Sign out on this device</button>
+        <button id="signOutAllButton" class="secondary-button wide" type="button">Sign out on all my devices</button>
+        <button id="deleteCloudButton" class="quiet-button danger" type="button">Delete my account and synced data</button>
         <p class="sync-hint"><a href="privacy.html" target="_blank" rel="noopener">What is stored and who can see it</a></p>
       </section>
+
       <p id="syncMessage" class="sync-message" role="status"></p>
     </div>
   </dialog>

@@ -41,12 +41,25 @@ export function createClient({ url, key, fetch: fetchFn = (...args) => globalThi
   let refreshing = null;
   try { session = JSON.parse(storage.getItem(SESSION_KEY)); } catch { session = null; }
 
+  // How strongly the access token was obtained: "aal2" once an authenticator code was checked.
+  function assurance(token) {
+    try {
+      return JSON.parse(atob(String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).aal || null;
+    } catch {
+      return null;
+    }
+  }
+  const confirmedFactor = user => (user?.factors || []).find(f => f.factor_type === 'totp' && f.status === 'verified')?.id || null;
+
   function store(data, user = data.user) {
     session = {
       accessToken: data.access_token,
       refreshToken: data.refresh_token,
       expiresAt: Number(data.expires_at) || Math.floor(now() / 1000) + Number(data.expires_in || 3600),
-      user: { id: user.id, email: user.email }
+      user: { id: user.id, email: user.email },
+      // Set when the account has two-step sign-in switched on.
+      factorId: confirmedFactor(user),
+      aal: assurance(data.access_token)
     };
     storage.setItem(SESSION_KEY, JSON.stringify(session));
   }
@@ -111,6 +124,45 @@ export function createClient({ url, key, fetch: fetchFn = (...args) => globalThi
 
   return {
     get user() { return session?.user || null; },
+    /** True when the account has two-step sign-in switched on. */
+    get twoStep() { return Boolean(session?.factorId); },
+    /** True when the password was accepted but the authenticator code is still owed. */
+    get needsCode() { return Boolean(session?.factorId) && session.aal !== 'aal2'; },
+
+    /**
+     * Starts switching two-step sign-in on. Returns what the authenticator app needs:
+     * a QR picture (SVG text), the same secret as text, and an otpauth: link.
+     */
+    async startTwoStep() {
+      const user = await authed('/auth/v1/user');
+      // Clear out earlier attempts that were never finished.
+      for (const factor of user?.factors || []) {
+        if (factor.status !== 'verified') await authed(`/auth/v1/factors/${factor.id}`, { method: 'DELETE' });
+      }
+      const data = await authed('/auth/v1/factors', { method: 'POST', body: { factor_type: 'totp', friendly_name: 'Authenticator app', issuer: 'Canvas Compass' } });
+      return { factorId: data.id, qr: data.totp?.qr_code || '', secret: data.totp?.secret || '', uri: data.totp?.uri || '' };
+    },
+
+    /** Checks a 6-digit authenticator code; finishes setup or finishes a sign-in. */
+    async checkTwoStep(code, factorId = session?.factorId) {
+      if (!factorId) throw new ApiError('Two-step sign-in is not set up.', 400);
+      const challenge = await authed(`/auth/v1/factors/${factorId}/challenge`, { method: 'POST', body: {} });
+      store(await authed(`/auth/v1/factors/${factorId}/verify`, { method: 'POST', body: { challenge_id: challenge.id, code } }));
+      return session.user;
+    },
+
+    /** Switches two-step sign-in off. */
+    async removeTwoStep() {
+      await authed(`/auth/v1/factors/${session.factorId}`, { method: 'DELETE' });
+      session.factorId = null;
+      storage.setItem(SESSION_KEY, JSON.stringify(session));
+    },
+
+    /** Signs this account out on every device, including this one. */
+    async signOutEverywhere() {
+      await authed('/auth/v1/logout?scope=global', { method: 'POST' });
+      clear();
+    },
 
     /** Signs in with email and password. No email is sent. */
     async signIn(email, password) {
