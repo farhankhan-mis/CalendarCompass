@@ -19,7 +19,7 @@
 <body>
   <main class="shell">
     <header class="topbar">
-      <a class="brand" href="#">
+      <a class="brand" href="#today">
         <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
           <circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/>
           <path class="needle-north" d="M16 4.5 19.2 16h-6.4z"/>
@@ -28,14 +28,31 @@
         </svg>
         <span>Canvas <em>Compass</em></span>
       </a>
+      <nav class="tabs" aria-label="Sections">
+        <a href="#today" data-tab="today">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
+          <span>Today</span>
+        </a>
+        <a href="#assignments" data-tab="assignments">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/></svg>
+          <span>Assignments</span>
+        </a>
+        <a href="#calendars" data-tab="calendars">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="1.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+          <span>Calendars</span>
+        </a>
+        <a href="#settings" data-tab="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+          <span>Settings</span>
+        </a>
+      </nav>
       <div class="header-actions">
         <p id="privacyStatus">Private · stored on this device</p>
         <button id="syncButton" class="text-button" type="button" hidden>Sync devices</button>
-        <button id="installButton" class="text-button" type="button" hidden>Install app</button>
-        <button id="resetButton" class="text-button" type="button">Reset data</button>
       </div>
     </header>
 
+    <div data-view="today">
     <section class="hero">
       <div>
         <p class="eyebrow">Your schoolwork, made manageable</p>
@@ -97,10 +114,17 @@
           <div id="courseList" class="course-list"></div>
         </aside>
       </div>
+    </section>
+    </div>
 
-      <section class="panel assignments-panel">
+    <div data-view="assignments" hidden>
+      <header class="view-head">
+        <p class="eyebrow">All coursework</p>
+        <h1 class="view-title">Assignments</h1>
+      </header>
+      <section class="panel">
         <div class="panel-heading assignments-heading">
-          <div><p class="eyebrow">All coursework</p><h2>Assignments</h2></div>
+          <p class="view-copy">Tick the circle when something is done. Select an assignment to set how long it will take or add notes.</p>
           <div class="filters">
             <input id="searchInput" type="search" placeholder="Search assignments" aria-label="Search assignments">
             <select id="statusFilter" aria-label="Filter by status">
@@ -114,7 +138,71 @@
         </div>
         <div id="assignmentList" class="assignment-list"></div>
       </section>
-    </section>
+    </div>
+
+    <div data-view="calendars" hidden>
+      <header class="view-head">
+        <p class="eyebrow">Where your assignments come from</p>
+        <h1 class="view-title">Calendars</h1>
+      </header>
+      <section class="panel add-calendar">
+        <div>
+          <h2>Add a Canvas file</h2>
+          <p class="view-copy">In Canvas, open Calendar, choose Calendar Feed, and download the <strong>.ics</strong> file. Add it again whenever your courses post new work; nothing is duplicated. The app only needs the file, never the feed link.</p>
+        </div>
+        <label class="primary-button" for="fileInput">Choose .ics file</label>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><div><h2>Files you have added</h2><p class="view-copy">Added the wrong file? Remove it and its assignments leave your lists. You can bring it back at any time.</p></div></div>
+        <div id="calendarList"></div>
+      </section>
+    </div>
+
+    <div data-view="settings" hidden>
+      <header class="view-head">
+        <p class="eyebrow">Make it yours</p>
+        <h1 class="view-title">Settings</h1>
+      </header>
+      <div class="settings-grid">
+        <section class="panel">
+          <h2>Sync and account</h2>
+          <p class="view-copy" id="syncSummary">Sign in to keep your phone and computer in step. Password, two-step sign-in, and signing out are all in here.</p>
+          <button id="openSync" class="secondary-button" type="button">Open sync and account</button>
+        </section>
+        <section class="panel">
+          <h2>Planning</h2>
+          <label class="field">Study time on a normal day
+            <select id="defaultTime">
+              <option value="60">1 hour</option><option value="120">2 hours</option>
+              <option value="180">3 hours</option><option value="240">4 hours</option>
+              <option value="360">6 hours</option>
+            </select>
+          </label>
+          <p class="view-copy">Today's plan starts from this. You can still change it for a single day on the Today tab.</p>
+        </section>
+        <section class="panel">
+          <h2>Appearance</h2>
+          <label class="field">Theme
+            <select id="themeSelect">
+              <option value="auto">Match my device</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <label class="switch"><input id="effectsToggle" type="checkbox"> <span>Celebrate when I finish something</span></label>
+        </section>
+        <section class="panel">
+          <h2>On your phone</h2>
+          <p class="view-copy">Install Canvas Compass to open it like an app, even offline. On iPhone: open this page in Safari, tap Share, then "Add to Home Screen".</p>
+          <button id="installButton" class="secondary-button" type="button" hidden>Install app</button>
+        </section>
+        <section class="panel">
+          <h2>Your data</h2>
+          <p class="view-copy">Everything you import is kept on this device. <a href="privacy.html" target="_blank" rel="noopener">What is stored and who can see it</a></p>
+          <button id="resetButton" class="secondary-button danger" type="button">Erase everything on this device</button>
+        </section>
+      </div>
+    </div>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

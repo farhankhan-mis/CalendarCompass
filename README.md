@@ -31,6 +31,7 @@ runs the parser, planner, and sync tests.
 - `supabase/schema.sql`: database tables and row-level security
 - `supabase/002_invites_limits_account_deletion.sql`: invite list, per-account storage cap, and account deletion
 - `supabase/003_two_step_sign_in.sql`: makes the database require the authenticator code for accounts that switched two-step sign-in on
+- `supabase/004_calendar_source.sql`: lets the list of imported files sync between devices
 - `password-check.js`: rules for new passwords, including the leaked-password check
 - `privacy.html`: plain-language privacy page linked from the sync dialog
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable, offline-capable PWA
@@ -109,11 +110,18 @@ where user_id = (select id from auth.users where email = 'their@email.example');
 
 Each assignment, and each assignment's completion/effort/notes, is merged separately. The most recently changed copy wins, judged by the device clock at the time of the change, and the database refuses to replace a newer row with an older one. Changes made offline are uploaded on the next launch or when the connection returns.
 
-## Saved data format (version 2)
+## Tabs
 
-Stored under the `canvas-compass-v1` key; version 1 data is upgraded automatically on load.
+- **Today:** the next move, today's plan, and course totals.
+- **Assignments:** the full list with search and filters.
+- **Calendars:** add a Canvas file and see each import. Removing an import removes the assignments it brought in, and Restore brings them back. Imports are identified only by when they were added; the file name is never kept, because a Canvas download can carry the private feed token in its name. Run `supabase/004_calendar_source.sql` once so the list matches on every device; until then sync works as before and each device only knows its own imports.
+- **Settings:** sync and account, default study time, theme, celebration effects, install, and erasing the device copy. Settings stay on the device.
 
-- `tasks[]`: `uid`, `title`, `course`, `description`, `url`, `due`, `updatedAt`, `deleted`
+## Saved data format (version 3)
+
+Stored under the `canvas-compass-v1` key; older data is upgraded automatically on load.
+
+- `tasks[]`: `uid`, `title`, `course`, `description`, `url`, `due`, `source`, `updatedAt`, `deleted`
 - `meta[uid]`: `completed`, `effort`, `notes`, `updatedAt`
 
 `updatedAt` changes only when a record's content changes, and removing an assignment sets `deleted` instead of erasing it. Both exist so that two devices can later merge their copies record by record, newest change winning.
@@ -134,7 +142,7 @@ Stored under the `canvas-compass-v1` key; version 1 data is upgraded automatical
 3. ~~HTTPS deployment on GitHub Pages and iPhone install~~ (done; Android install still untested)
 4. Ready for friends and family: invite list, storage cap, account deletion, privacy page (version 0.4)
 5. ~~Stronger passwords, two-step sign-in, sign out everywhere, new look, check-off effects~~ (version 0.5)
-6. Next: tabs (Today, Assignments, Calendars, Settings) and removing a calendar added by mistake.
+6. ~~Tabs (Today, Assignments, Calendars, Settings) and removing a calendar added by mistake~~ (version 0.6)
 7. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 
 Canvas calendar feeds may not include full instructions or submission status. A future Claude integration can summarize assignment details that the student deliberately provides, without exposing the private calendar URL.

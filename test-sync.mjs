@@ -294,6 +294,39 @@ const KEY = 'sb_publishable_test';
   await assert.rejects(fresh.signUp('pending@example.edu', 'long enough'), /email confirmation/);
 }
 
+// --- Which import a task came from travels between devices ---------------------------
+{
+  const server = fakeServer();
+  const phone = device(), laptop = device();
+  phone.state.tasks = mergeImport([], [item('s1', 9)], '2026-12-05T10:00:00.000Z').tasks;
+  await sync(phone, server);
+  await sync(laptop, server);
+  assert.equal(laptop.state.tasks[0].source, '2026-12-05T10:00:00.000Z');
+
+  // A database without the source column: sync carries on and local knowledge is kept.
+  const old = fakeServer();
+  const strict = {
+    async pull(table, columns, after, limit) {
+      if (columns.includes('source')) throw new ApiError('column tasks.source does not exist', 400);
+      return old.api.pull(table, columns, after, limit);
+    },
+    async upsert(table, rows) {
+      assert.ok(rows.every(row => !('source' in row)), 'source is not sent to a database that lacks it');
+      return old.api.upsert(table, rows);
+    }
+  };
+  const tablet = device(), desk = device();
+  tablet.state.tasks = mergeImport([], [item('s2', 9)], '2026-12-05T11:00:00.000Z').tasks;
+  await runSync(tablet.state, tablet.sync, strict);
+  assert.equal(old.tables.tasks.size, 1);
+  assert.equal(tablet.state.tasks[0].source, '2026-12-05T11:00:00.000Z');
+  await runSync(desk.state, desk.sync, strict);
+  assert.equal(desk.state.tasks[0].source, '');
+  await runSync(tablet.state, tablet.sync, strict);
+  assert.equal(tablet.state.tasks[0].source, '2026-12-05T11:00:00.000Z', 'a pull without the column does not erase it');
+  assert.equal(normalizeSyncState(JSON.parse(JSON.stringify(tablet.sync))).basicColumns, undefined, 'the fallback is retried after a restart');
+}
+
 // --- Two-step sign-in ------------------------------------------------------------
 {
   const token = aal => `h.${Buffer.from(JSON.stringify({ aal })).toString('base64url')}.s`;

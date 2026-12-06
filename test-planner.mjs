@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_EFFORT, LEGACY_TIMESTAMP, STATE_VERSION, buildPlan, daysUntil, effortOf, isOverdue,
+  DEFAULT_EFFORT, LEGACY_TIMESTAMP, STATE_VERSION, buildPlan, daysUntil, effortOf, isOverdue, listCalendars, setCalendarDeleted,
   mergeImport, migrateState, priority, rankByPriority, safeUrl, setDeleted, updateMeta
 } from './planner.js';
 
@@ -86,13 +86,46 @@ assert.equal(migrated.version, STATE_VERSION);
 assert.equal(migrated.tasks.length, 1, 'invalid records are dropped');
 assert.deepEqual(migrated.tasks[0], {
   uid: 'old', title: 'Essay', course: 'ENG', description: '', url: '',
-  due: '2026-12-10T05:00:00.000Z', updatedAt: LEGACY_TIMESTAMP, deleted: false
+  due: '2026-12-10T05:00:00.000Z', source: '', updatedAt: LEGACY_TIMESTAMP, deleted: false
 });
 assert.deepEqual(migrated.meta, { old: { completed: true, effort: DEFAULT_EFFORT, notes: 'draft', updatedAt: LEGACY_TIMESTAMP } });
 assert.deepEqual(migrateState(migrated), migrated, 'migrating twice changes nothing');
 for (const bad of [null, undefined, 'text', 42, {}, { tasks: 'x', meta: [] }]) {
   const state = migrateState(bad);
   assert.deepEqual([state.tasks, state.meta], [[], {}]);
+}
+
+// --- Calendars: imports can be listed, removed and restored ---------------------------
+{
+  const due = '2026-12-10T05:00:00.000Z';
+  const file = (...uids) => uids.map(uid => ({ uid, title: uid, course: uid.startsWith('b') ? 'BIO 1' : 'ART 2', due }));
+  let tasks = migrateState({ tasks: [{ uid: 'legacy', title: 'Old', course: 'ENG', due }] }).tasks;
+  tasks = mergeImport(tasks, file('a1', 'a2'), '2026-12-01T10:00:00.000Z').tasks;
+  const second = mergeImport(tasks, file('a2', 'b1'), '2026-12-02T10:00:00.000Z');
+  tasks = second.tasks;
+  assert.deepEqual([second.added, second.updated, second.stillRemoved], [1, 0, 0]);
+  assert.equal(tasks.find(t => t.uid === 'a2').source, '2026-12-01T10:00:00.000Z', 'a task keeps the import that first brought it in');
+
+  let list = listCalendars(tasks);
+  assert.deepEqual(list.map(c => [c.id, c.total, c.active, c.removed]), [
+    ['2026-12-02T10:00:00.000Z', 1, 1, false],
+    ['2026-12-01T10:00:00.000Z', 2, 2, false],
+    ['', 1, 1, false]
+  ], 'newest first, untracked tasks last');
+  assert.deepEqual(list[1].courses, ['ART 2']);
+  assert.equal(list[2].addedAt, null);
+
+  assert.equal(setCalendarDeleted(tasks, '2026-12-01T10:00:00.000Z', true, 'T9'), 2);
+  assert.deepEqual(tasks.filter(t => t.deleted).map(t => [t.uid, t.updatedAt]), [['a1', 'T9'], ['a2', 'T9']]);
+  assert.equal(listCalendars(tasks)[1].removed, true);
+  assert.equal(setCalendarDeleted(tasks, '2026-12-01T10:00:00.000Z', true, 'T10'), 0, 'removing twice changes nothing');
+
+  // Importing the same file again does not quietly bring a removed calendar back.
+  const again = mergeImport(tasks, file('a1', 'a2'), '2026-12-03T10:00:00.000Z');
+  assert.deepEqual([again.added, again.stillRemoved], [0, 2]);
+  assert.equal(setCalendarDeleted(tasks, '2026-12-01T10:00:00.000Z', false, 'T11'), 2);
+  assert.equal(listCalendars(tasks)[1].removed, false);
+  assert.equal(setCalendarDeleted(tasks, '', true, 'T12'), 1, 'untracked tasks can be removed as a group');
 }
 
 console.log('Planner tests passed.');

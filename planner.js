@@ -3,7 +3,7 @@
 
 export const DAY_MS = 86400000;
 export const DEFAULT_EFFORT = 60;
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 // Records saved before timestamps existed get the oldest possible time, so any
 // real edit made on another device wins when the two copies are merged.
 export const LEGACY_TIMESTAMP = new Date(0).toISOString();
@@ -43,6 +43,8 @@ export function migrateState(raw) {
     .filter(task => task && typeof task.uid === 'string' && task.uid && !Number.isNaN(Date.parse(task.due)))
     .map(task => ({
       ...normalizeTask(task),
+      // Which import first brought this task in ('' for tasks saved before imports were tracked).
+      source: typeof task.source === 'string' ? task.source : '',
       updatedAt: task.updatedAt || LEGACY_TIMESTAMP,
       deleted: Boolean(task.deleted)
     }));
@@ -67,22 +69,59 @@ function sortByDue(tasks) {
 /**
  * Merges a parsed calendar into the existing tasks by UID. A task's timestamp only
  * changes when its content does, and a task the student removed stays removed.
+ * New tasks are tagged with `source`, the time of this import, so the whole import
+ * can be listed and removed later. The file's name is deliberately not kept: a Canvas
+ * download can carry the private feed token in its name.
  */
-export function mergeImport(tasks, imported, now = nowIso()) {
+export function mergeImport(tasks, imported, now = nowIso(), source = now) {
   const byUid = new Map(tasks.map(task => [task.uid, task]));
-  let added = 0, updated = 0;
+  let added = 0, updated = 0, stillRemoved = 0;
   for (const item of imported) {
     const incoming = normalizeTask(item);
     const existing = byUid.get(incoming.uid);
     if (!existing) {
-      byUid.set(incoming.uid, { ...incoming, updatedAt: now, deleted: false });
+      byUid.set(incoming.uid, { ...incoming, source, updatedAt: now, deleted: false });
       added += 1;
-    } else if (CONTENT_FIELDS.some(field => existing[field] !== incoming[field])) {
+      continue;
+    }
+    if (existing.deleted) stillRemoved += 1;
+    if (CONTENT_FIELDS.some(field => existing[field] !== incoming[field])) {
       byUid.set(incoming.uid, { ...existing, ...incoming, updatedAt: now });
       updated += 1;
     }
   }
-  return { tasks: sortByDue([...byUid.values()]), added, updated };
+  return { tasks: sortByDue([...byUid.values()]), added, updated, stillRemoved };
+}
+
+/**
+ * The imports that brought tasks in, newest first. Each is
+ * { id, addedAt, total, active, removed, courses }; `removed` means every task in it
+ * is currently removed. Tasks from before imports were tracked share the id ''.
+ */
+export function listCalendars(tasks) {
+  const groups = new Map();
+  for (const task of tasks) {
+    const id = task.source || '';
+    const group = groups.get(id) || { id, addedAt: Number.isNaN(Date.parse(id)) ? null : id, total: 0, active: 0, courses: new Set() };
+    group.total += 1;
+    if (!task.deleted) group.active += 1;
+    group.courses.add(task.course);
+    groups.set(id, group);
+  }
+  return [...groups.values()]
+    .map(group => ({ ...group, removed: group.active === 0, courses: [...group.courses].sort() }))
+    .sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
+}
+
+/** Removes (or restores) every task that came from one import. Returns how many changed. */
+export function setCalendarDeleted(tasks, source, deleted, now = nowIso()) {
+  let changed = 0;
+  for (const task of tasks) {
+    if ((task.source || '') === source && task.deleted !== deleted) {
+      task.deleted = deleted; task.updatedAt = now; changed += 1;
+    }
+  }
+  return changed;
 }
 
 /** Changes a task's completion, effort, or notes and stamps the change. */

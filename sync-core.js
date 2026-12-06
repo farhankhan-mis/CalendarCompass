@@ -10,7 +10,9 @@
 
 import { DEFAULT_EFFORT, safeUrl } from './planner.js';
 
-export const TASK_COLUMNS = ['uid', 'title', 'course', 'url', 'due', 'deleted', 'updated_at', 'synced_at'];
+export const TASK_COLUMNS = ['uid', 'title', 'course', 'url', 'due', 'deleted', 'source', 'updated_at', 'synced_at'];
+// For a database that has not had supabase/004_calendar_source.sql run yet.
+const TASK_COLUMNS_BASIC = TASK_COLUMNS.filter(column => column !== 'source');
 export const META_COLUMNS = ['uid', 'completed', 'effort', 'notes', 'updated_at', 'synced_at'];
 const PAGE_SIZE = 500;
 const PUSH_CHUNK = 200;
@@ -43,7 +45,7 @@ const valid = value => !Number.isNaN(Date.parse(value));
 export function taskToRow(task) {
   return {
     uid: task.uid, title: clamp(task.title, 500), course: clamp(task.course, 200), url: clamp(task.url, 2000),
-    due: task.due, deleted: Boolean(task.deleted), updated_at: task.updatedAt
+    due: task.due, deleted: Boolean(task.deleted), source: clamp(task.source, 64), updated_at: task.updatedAt
   };
 }
 export function metaToRow(uid, entry) {
@@ -58,6 +60,8 @@ function rowToTask(row, local) {
   return {
     uid: row.uid, title: String(row.title || 'Untitled assignment'), course: String(row.course || 'Canvas'),
     description: local?.description || '', url: safeUrl(row.url), due: iso(row.due),
+    // A database without the source column leaves what this device already knows.
+    source: typeof row.source === 'string' ? row.source : (local?.source || ''),
     updatedAt: iso(row.updated_at), deleted: Boolean(row.deleted)
   };
 }
@@ -139,9 +143,20 @@ async function pushTable(api, sync, table, rows, report) {
  * whatever was completed even if the network drops halfway through.
  */
 export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 }, now = () => new Date().toISOString()) {
-  await pullTable(api, sync, 'tasks', TASK_COLUMNS, rows => { report.pulled += applyRemoteTasks(state, sync, rows); });
+  const applyTasks = rows => { report.pulled += applyRemoteTasks(state, sync, rows); };
+  try {
+    if (sync.basicColumns) await pullTable(api, sync, 'tasks', TASK_COLUMNS_BASIC, applyTasks);
+    else await pullTable(api, sync, 'tasks', TASK_COLUMNS, applyTasks);
+  } catch (error) {
+    // "No such column": the database predates calendar tracking. Carry on without it;
+    // the flag is not saved, so the full set is tried again the next time the app opens.
+    if (sync.basicColumns || error?.status !== 400) throw error;
+    sync.basicColumns = true;
+    await pullTable(api, sync, 'tasks', TASK_COLUMNS_BASIC, applyTasks);
+  }
   await pullTable(api, sync, 'task_meta', META_COLUMNS, rows => { report.pulled += applyRemoteMeta(state, sync, rows); });
   const pending = pendingRows(state, sync);
+  if (sync.basicColumns) for (const row of pending.tasks) delete row.source;
   await pushTable(api, sync, 'tasks', pending.tasks, report);
   await pushTable(api, sync, 'task_meta', pending.task_meta, report);
   sync.lastSyncedAt = now();
