@@ -44,7 +44,7 @@ runs the parser, planner, and sync tests.
 - `privacy.html`: plain-language privacy page linked from the sync dialog
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable, offline-capable PWA
 - `serve.mjs`: local development server
-- `test-parser.mjs`, `test-planner.mjs`, `test-sync.mjs`, `test-insights.mjs`, `test-sections.mjs`: tests, run on every push by `.github/workflows/test.yml`
+- `test-parser.mjs`, `test-planner.mjs`, `test-sync.mjs`, `test-insights.mjs`, `test-sections.mjs`, `test-week.mjs`: tests, run on every push by `.github/workflows/test.yml`
 
 ## Phone access
 
@@ -136,6 +136,10 @@ Settings → Send feedback saves a 1–5 rating, a type (problem, idea, praise) 
 
 Until that file is run, sync keeps working for schoolwork, and items added in Life Compass wait on the device where they were made rather than risk reaching other devices mislabelled as schoolwork.
 
+## The weekly compass
+
+Each plan opens with a compass that starts the week in pieces. Every item ticked off puts a piece back, clockwise from north, so the repaired share always equals the share of the week's work that is finished. The week runs Monday to Sunday; unfinished items from earlier weeks carry in, and items without a date are left out. The drawing is plain SVG from `compass.js`, the count is always written beside it, and the movement is skipped when the device asks for reduced motion or celebrations are switched off in Settings.
+
 ## The week plan
 
 The plan spreads open work over the next seven days, earliest deadline first, never more than your study time per day, and looks a second week ahead so that large work due early next week starts this week. Earliest-deadline-first meets every deadline whenever that is possible at all, so anything that still does not fit is a real overload: the app says which assignments are short and by how much.
@@ -179,6 +183,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
 6. ~~Tabs (Today, Assignments, Calendars, Settings) and removing a calendar added by mistake~~ (version 0.6)
 7. ~~Week planner with overload warnings and learned estimates, Insights tab, deadline reminders, accessibility pass, tests on every push~~ (version 0.7)
 8. ~~Calendar Compass: Canvas and Life sections, overview, adding items by hand, introduction, feedback form~~ (version 0.8)
+   - 0.8.1: compass theme (navy, brass and parchment) and the weekly repair compass
 9. Next: plain-words adding, repeats and starter lists (0.9); events and clash warnings (1.0); importing other calendars and pasted lists (1.1); public-ready polish (1.2)
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 

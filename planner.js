@@ -308,3 +308,37 @@ export function buildPlan(openTasks, meta, availableMinutes, now = Date.now()) {
   }
   return plan;
 }
+
+/** Midnight (local time) on the Monday of the week containing `now`. */
+export function weekStart(now = Date.now()) {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getTime();
+}
+
+/**
+ * How much of this week's work is finished, Monday to Sunday.
+ * Counts everything due this week, plus anything left over from before: still open,
+ * or finished during this week. Items without a date, and removed items, are left out.
+ */
+export function weekProgress(tasks, meta, now = Date.now()) {
+  const start = weekStart(now);
+  const next = new Date(start);
+  next.setDate(next.getDate() + 7);
+  const end = next.getTime();
+  let done = 0, total = 0;
+  for (const task of tasks) {
+    if (task.deleted || !hasDate(task)) continue;
+    const due = +new Date(task.due);
+    if (due >= end) continue;
+    const complete = isComplete(meta, task.uid);
+    if (due < start) {
+      const finishedAt = complete ? Date.parse(meta[task.uid].completedAt || '') : NaN;
+      if (complete && !(finishedAt >= start)) continue;
+    }
+    total += 1;
+    if (complete) done += 1;
+  }
+  return { done, total, start, end };
+}

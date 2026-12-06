@@ -2,15 +2,16 @@ import { parseIcs } from './ics-parser.js';
 import {
   DAY_MS, addItem, buildWeekPlan, daysUntil, editItem, effortOf, hasDate, isPastDue, learnFactors, listCalendars,
   mergeImport, migrateState, rankByPriority, safeUrl, setCalendarDeleted, setDeleted, updateMeta,
-  isComplete as metaComplete, isOverdue as taskOverdue
+  weekProgress, isComplete as metaComplete, isOverdue as taskOverdue
 } from './planner.js';
+import { miniCompass, repairCompass, setRepair } from './compass.js';
 import { initSync } from './sync-ui.js';
 import { courseTime, estimateAccuracy, finished, onTimeRate, streak, weeklyCompletions } from './insights.js';
 import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '0.8.0';
+const APP_VERSION = '0.8.1';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -157,6 +158,45 @@ function render() {
     .map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
 }
 
+// This week's compass: in pieces on Monday, mended piece by piece as things get ticked off.
+const lastRepair = {};
+function weekBandHtml(scope, week, fraction) {
+  const word = WORDS[scope];
+  const left = week.total - week.done;
+  const day = time => new Date(time).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  const title = !week.total ? 'Nothing due this week'
+    : left ? `<strong>${week.done}</strong> of <strong>${week.total}</strong> done this week`
+    : `All <strong>${week.total}</strong> done this week`;
+  const copy = !week.total ? 'Your compass is in one piece. Anything dated this week will appear here.'
+    : left ? `${plural(left, word)} to go. Each one you finish puts a piece of the compass back.`
+    : 'Compass repaired. A new week starts on Monday.';
+  const label = week.total ? `${week.done} of ${plural(week.total, word)} done this week` : 'Nothing due this week';
+  return `<section class="week-band" aria-label="This week">
+      <div class="week-compass">${repairCompass(fraction, label)}</div>
+      <div>
+        <p class="eyebrow">This week · ${day(week.start)} to ${day(week.end - 1)}</p>
+        <h2>${title}</h2>
+        <p class="view-copy">${copy}</p>
+      </div>
+    </section>`;
+}
+/** Draws the compass where it was, then lets it move to where it is now. */
+function mendCompass(root, scope, week) {
+  const fraction = week.total ? week.done / week.total : 1;
+  // A plan on a page that is not showing keeps its old picture in mind, so the repair
+  // plays when the page is next opened instead of happening out of sight.
+  if (root.closest('[hidden]') && !calm()) { lastRepair[scope] ??= fraction; return; }
+  const from = calm() ? fraction : lastRepair[scope] ?? fraction;
+  lastRepair[scope] = fraction;
+  if (from === fraction) return;
+  const svg = root.querySelector('.repair');
+  setRepair(svg, from);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    setRepair(svg, fraction);
+    if (fraction === 1 && week.total) svg.classList.add('mended');
+  }));
+}
+
 const TIME_OPTIONS = [[60, '1 hour'], [120, '2 hours'], [180, '3 hours'], [240, '4 hours'], [360, '6 hours']];
 /** One plan: the numbers, the next move, the week, and what it is made of. */
 function renderPlan(scope) {
@@ -171,7 +211,9 @@ function renderPlan(scope) {
   const completed = tasks.length - open.length;
   const action = scope === 'canvas' ? '<label class="text-button" for="fileInput">Import updated file</label>'
     : scope === 'life' ? '<button class="text-button" type="button" data-add-item>Add item</button>' : '';
+  const week = weekProgress(tasks, state.meta, now);
   root.innerHTML = `
+    ${weekBandHtml(scope, week, week.total ? week.done / week.total : 1)}
     <div class="summary-grid">
       <article class="summary-card"><span>Due in 7 days</span><strong>${dueSoon.filter(task => +new Date(task.due) >= now).length}</strong></article>
       <article class="summary-card"><span>Workload</span><strong>${hours(dueSoon.reduce((sum, task) => sum + effort(task), 0))}</strong></article>
@@ -184,7 +226,7 @@ function renderPlan(scope) {
     <div class="workspace-grid">
       <section class="panel focus-panel">
         <div class="panel-heading">
-          <div><p class="eyebrow">Smart priority</p><h2>Your next move</h2></div>
+          <div class="heading-mark">${miniCompass(open.length > 0)}<div><p class="eyebrow">Smart priority</p><h2>Your next move</h2></div></div>
           ${action}
         </div>
         <div class="next-move">${nextMoveHtml(open, scope)}</div>
@@ -197,11 +239,12 @@ function renderPlan(scope) {
       </section>
       <aside class="panel course-panel">${scope === 'all' ? sectionsHtml() : groupsHtml(tasks, scope)}</aside>
     </div>`;
+  mendCompass(root, scope, week);
 }
 
 function nextMoveHtml(open, scope) {
   const next = rankByPriority(open, state.meta)[0];
-  if (!next) return `<div class="empty-state"><strong>You’re caught up.</strong><p>Nothing open${scope === 'all' ? '' : ' in this section'}. Nicely done.</p></div>`;
+  if (!next) return `<div class="empty-state">${miniCompass()}<strong>Nothing on the horizon.</strong><p>You’re caught up${scope === 'all' ? '' : ' in this section'}. Nicely done.</p></div>`;
   const url = safeUrl(next.url);
   const reason = isOverdue(next) ? 'This is overdue, so it gets first priority.'
     : !hasDate(next) ? 'Nothing with a date is waiting, so this is a good one to clear.'
@@ -572,7 +615,7 @@ const INTRO = [
   ['Welcome to Calendar Compass', 'One place for what you need to do and when. It works on this device straight away, with no account, and keeps working offline.'],
   ['Two sections', 'Canvas Compass is for schoolwork: add the calendar file from Canvas and your assignments appear. Life Compass is for everything else: errands, bills, appointments, chores. Not a student? You can switch Canvas Compass off in Settings.'],
   ['Add things, then tick them off', 'In Life Compass, choose “Add item”, give it a name, a list such as Home or Car, and a date if it has one. Tick the circle when it is done. Ticked the wrong one? Choose Undo, or find it under Completed.'],
-  ['A plan that fits your day', 'Tell the app how much time you have per day. It spreads your work across the week, earliest deadline first, and warns you when a week will not fit. The Overview plans everything together; each section also has its own plan.'],
+  ['A plan that fits your day', 'Tell the app how much time you have per day. It spreads your work across the week, earliest deadline first, and warns you when a week will not fit. Each week starts with a compass in pieces; everything you tick off puts a piece back. The Overview plans everything together; each section also has its own plan.'],
   ['Phone and computer in step', 'Choose “Sync devices” to make a free account and see the same lists everywhere. You can replay this introduction, change how the app looks, and send feedback from Settings.']
 ];
 let introAt = 0;
@@ -733,7 +776,7 @@ $('#installButton').addEventListener('click', async () => {
   if (!installPrompt) return;
   installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; $('#installButton').hidden = true;
 });
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', render);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
 render();
 const sync = initSync({ state, persist, render });
