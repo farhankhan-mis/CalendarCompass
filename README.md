@@ -1,6 +1,10 @@
 # Canvas Compass
 
-A private, browser-based schoolwork planner that imports a Canvas LMS `.ics` calendar export.
+[![Tests](https://github.com/farhankhan-mis/canvas-compass/actions/workflows/test.yml/badge.svg)](https://github.com/farhankhan-mis/canvas-compass/actions/workflows/test.yml)
+
+A private, browser-based schoolwork planner that imports a Canvas LMS `.ics` calendar export. **[Open the app](https://farhankhan-mis.github.io/canvas-compass/)**
+
+Every push runs the automated tests on GitHub; the badge above shows whether the latest version passes.
 
 ## Run it
 
