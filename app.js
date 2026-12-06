@@ -235,7 +235,13 @@ function renderAssignments() {
     const matchesStatus = filter === 'all' || filter === 'removed' || (filter === 'completed' && isComplete(task)) || (filter === 'overdue' && isOverdue(task)) || (filter === 'open' && !isComplete(task));
     return matchesText && matchesStatus;
   });
-  $('#assignmentList').innerHTML = tasks.length ? tasks.map(task => `
+  const finishedCount = state.tasks.filter(task => !task.deleted && isComplete(task)).length;
+  const hint = filter === 'completed' && tasks.length
+    ? '<p class="list-note">Ticked the wrong one? Tap its green tick to put it back on your list.</p>'
+    : filter === 'open' && finishedCount && !query
+      ? `<p class="list-note"><button type="button" class="link-button" data-show="completed">Show ${plural(finishedCount, 'completed assignment')}</button></p>`
+      : '';
+  $('#assignmentList').innerHTML = (filter === 'completed' ? hint : '') + (tasks.length ? tasks.map(task => `
     <article class="assignment-row ${isComplete(task) || task.deleted ? 'done' : ''}">
       <button class="check-button" data-complete="${escapeHtml(task.uid)}" ${task.deleted ? 'disabled' : ''} aria-label="${isComplete(task) ? 'Reopen' : 'Complete'} ${escapeHtml(task.title)}">${isComplete(task) ? '✓' : ''}</button>
       <div class="assignment-main" data-edit="${escapeHtml(task.uid)}" role="button" tabindex="0">
@@ -244,7 +250,7 @@ function renderAssignments() {
         <small>${effort(task)} min${state.meta[task.uid]?.notes ? ' · Notes added' : ''}</small>
       </div>
       <div class="assignment-due ${!task.deleted && isOverdue(task) ? 'late' : ''}">${task.deleted ? 'Removed' : formatDue(task)}</div>
-    </article>`).join('') : '<div class="empty-state"><strong>No assignments found.</strong><p>Try a different filter or search.</p></div>';
+    </article>`).join('') : '<div class="empty-state"><strong>No assignments found.</strong><p>Try a different filter or search.</p></div>') + (filter === 'open' ? hint : '');
 }
 
 function renderCalendars() {
@@ -318,12 +324,20 @@ function burst(x, y, count = 12) {
   setTimeout(() => box.remove(), 900);
 }
 let toastTimer;
-function toast(text) {
+// `undoUid` adds an Undo button that reopens that assignment, for a tick on the wrong row.
+function toast(text, undoUid = '') {
   const el = $('#toast');
   el.textContent = text;
+  if (undoUid) {
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.textContent = 'Undo';
+    undo.dataset.undo = undoUid;
+    el.append(' ', undo);
+  }
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  toastTimer = setTimeout(() => el.classList.remove('show'), undoUid ? 7000 : 3200);
 }
 
 let renderTimer;
@@ -350,10 +364,11 @@ function toggleComplete(uid, source) {
       setTimeout(() => burst(innerWidth * 0.7, innerHeight * 0.3, 22), 320);
     }
     if (!calm()) navigator.vibrate?.(left ? 12 : [12, 60, 24]);
-    toast(left ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} ${left} to go.` : 'Everything is done. Enjoy the quiet.');
+    toast(left ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} ${left} to go.` : 'Everything is done. Enjoy the quiet.', uid);
     if (prefs.askTime) askTime(uid);
   } else {
     hideTimeCard();
+    toast('Back on your list.');
   }
   clearTimeout(renderTimer);
   renderTimer = setTimeout(() => {
@@ -446,6 +461,8 @@ document.addEventListener('click', e => {
   const complete = e.target.closest('[data-complete], .complete-action');
   if (complete) toggleComplete(complete.dataset.complete || complete.dataset.uid, complete);
   const edit = e.target.closest('[data-edit]'); if (edit) openDialog(edit.dataset.edit);
+  const undo = e.target.closest('[data-undo]'); if (undo) { if (metaComplete(state.meta, undo.dataset.undo)) toggleComplete(undo.dataset.undo); return; }
+  const show = e.target.closest('[data-show]'); if (show) { $('#statusFilter').value = show.dataset.show; renderAssignments(); $('#statusFilter').focus(); return; }
   const took = e.target.closest('[data-took]'); if (took) recordTime(took.dataset.tookUid, Number(took.dataset.took));
   const calendar = e.target.closest('[data-calendar]'); if (calendar) toggleCalendar(calendars[Number(calendar.dataset.calendar)]);
 });
