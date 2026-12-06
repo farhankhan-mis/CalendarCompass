@@ -70,7 +70,9 @@ Limits to know: free projects pause after a period with no activity (unpause fro
 
 ## Inviting people
 
-Sharing the app with friends and family uses an invite list, so only addresses you add can create an account.
+By default anyone with the site address can create their own account and link their devices by signing in on each; nothing is needed from you. Still run the SQL file in step 1, which adds the storage cap and account deletion.
+
+Steps 2 to 4 are optional: they switch on an invite list so only addresses you add can create an account.
 
 1. **Run the second SQL file.** In SQL Editor, paste the contents of `supabase/002_invites_limits_account_deletion.sql` and run it.
 2. **Switch the invite list on.** Under Authentication > Hooks, add a "Before User Created" hook of type Postgres function, schema `public`, function `canvas_compass_before_user_created`, and enable it. Until this is on, anyone can sign up.
