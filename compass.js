@@ -57,7 +57,7 @@ export function repairCompass(fraction, label = '') {
   return `<svg class="repair${f === 1 ? ' whole' : ''}" viewBox="-6 -6 212 212" role="img" aria-label="${safe}" style="--f:${round(f)}">
     ${Array.from({ length: PIECES }, (_, index) => piece(index, f)).join('')}
     ${CRACKS.map((d, index) => `<path class="c-crack" data-crack="${index}" d="M${d.slice(1)}" style="opacity:${crackOpacity(f, index)}"/>`).join('')}
-    <circle class="c-shine" cx="100" cy="100" r="91"/>
+    ${[0, 1, 2].map(ring => `<circle class="c-shine" cx="100" cy="100" r="91" style="--ring:${ring}"/>`).join('')}
     <g class="c-needle"><path class="needle-north" d="M100 36 106.5 100h-13z"/><path class="needle-south" d="M100 164 93.5 100h13z"/></g>
     <circle class="c-hub" cx="100" cy="100" r="5.5"/><circle class="c-pin" cx="100" cy="100" r="1.8"/>
   </svg>`;

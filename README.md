@@ -44,7 +44,7 @@ runs the parser, planner, and sync tests.
 - `privacy.html`: plain-language privacy page linked from the sync dialog
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable, offline-capable PWA
 - `serve.mjs`: local development server
-- `test-parser.mjs`, `test-planner.mjs`, `test-sync.mjs`, `test-insights.mjs`, `test-sections.mjs`, `test-week.mjs`: tests, run on every push by `.github/workflows/test.yml`
+- `test-parser.mjs`, `test-planner.mjs`, `test-sync.mjs`, `test-insights.mjs`, `test-sections.mjs`, `test-week.mjs`, `test-focus.mjs`: tests, run on every push by `.github/workflows/test.yml`
 
 ## Phone access
 
@@ -128,7 +128,7 @@ The app has two sections. **Canvas Compass** is schoolwork, filled from Canvas c
 - **Insights:** completed work per week, on-time rate, streak, time by course or list, and how estimates compared with reality, for everything or one section.
 - **Settings:** sync and account, which screen opens first, which sections show, time per day, theme, celebration effects, the "how long did it take?" prompt, deadline reminders, the introduction, feedback, install, and erasing the device copy. Settings stay on the device.
 
-A five-screen introduction opens on first use, can be skipped, and can be replayed from Settings.
+A guided tour opens on first use and turns the app to each tab as it describes it. It can be skipped, replayed from Settings, and each tab has a "How this page works" link that replays only that tab's steps.
 
 ## Feedback
 
@@ -139,6 +139,14 @@ Until that file is run, sync keeps working for schoolwork, and items added in Li
 ## The weekly compass
 
 Each plan opens with a compass that starts the week in pieces. Every item ticked off puts a piece back, clockwise from north, so the repaired share always equals the share of the week's work that is finished. The week runs Monday to Sunday; unfinished items from earlier weeks carry in, and items without a date are left out. The drawing is plain SVG from `compass.js`, the count is always written beside it, and the movement is skipped when the device asks for reduced motion or celebrations are switched off in Settings.
+
+## Focus, picks and putting things back
+
+- **Focus bar:** under the compass on every plan. On Canvas the buttons are classes, on Life they are lists, on the Overview the two sections. Choose one or more, switch on "My picks only", or both. This narrows the next move and the schedule; the compass still counts everything due this week.
+- **Picks:** tap the pin beside any item. Pins sync between devices once `supabase/007_pins.sql` has been run; until then they stay on the device where they were made and upload by themselves afterwards.
+- **Finished this week:** every plan lists what was ticked off since Monday, each with a Put back button.
+- **Week headings:** the Assignments and Items pages group work under Overdue, Due this week, one heading per later week, No date, and Finished. Tapping a class or list on a plan opens that page showing only it.
+- **Finishing the week:** ticking the last item glides the page to the compass, the last piece snaps in, and three rings of light spread out from it.
 
 ## The week plan
 
@@ -184,6 +192,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
 7. ~~Week planner with overload warnings and learned estimates, Insights tab, deadline reminders, accessibility pass, tests on every push~~ (version 0.7)
 8. ~~Calendar Compass: Canvas and Life sections, overview, adding items by hand, introduction, feedback form~~ (version 0.8)
    - 0.8.1: compass theme (navy, brass and parchment) and the weekly repair compass
+   - 0.8.2: focus bar and pins, "Finished this week" with Put back, week headings, class and list click-through, guided tour of every tab
 9. Next: plain-words adding, repeats and starter lists (0.9); events and clash warnings (1.0); importing other calendars and pasted lists (1.1); public-ready polish (1.2)
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 

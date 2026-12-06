@@ -191,7 +191,7 @@ const finish = (meta, uid, when, effort, actual) => updateMeta(meta, uid, { comp
   assert.equal(desk.state.meta.a.completed, true);
   await runSync(tablet.state, tablet.sync, legacy.api);
   assert.equal(tablet.state.meta.a.actual, 40, 'a pull without the columns does not erase what this device recorded');
-  assert.equal(normalizeSyncState(JSON.parse(JSON.stringify(tablet.sync))).basicMeta, undefined, 'the full columns are tried again after a restart');
+  assert.equal(normalizeSyncState(JSON.parse(JSON.stringify(tablet.sync))).metaTier, undefined, 'the full columns are tried again after a restart');
 }
 
 console.log('insights, week plan, reminders and time-tracking sync tests passed');

@@ -66,6 +66,8 @@ export function migrateState(raw) {
       // Minutes the work really took, and when it was finished (both optional).
       actual: Number(entry.actual) > 0 ? Number(entry.actual) : null,
       completedAt: entry.completed && !Number.isNaN(Date.parse(entry.completedAt)) ? new Date(entry.completedAt).toISOString() : null,
+      // Picked out by the person as something to focus on.
+      pinned: Boolean(entry.pinned),
       updatedAt: entry.updatedAt || LEGACY_TIMESTAMP
     };
   }
@@ -165,7 +167,7 @@ export function editItem(tasks, uid, fields, now = nowIso()) {
 export function updateMeta(meta, uid, changes, now = nowIso()) {
   const before = meta[uid];
   const next = {
-    completed: false, effort: DEFAULT_EFFORT, notes: '', actual: null, completedAt: null,
+    completed: false, effort: DEFAULT_EFFORT, notes: '', actual: null, completedAt: null, pinned: false,
     ...before, ...changes, updatedAt: now
   };
   // Finishing stamps the moment; reopening forgets it and the time it took.
@@ -309,6 +311,72 @@ export function buildPlan(openTasks, meta, availableMinutes, now = Date.now()) {
   return plan;
 }
 
+export function isPinned(meta, uid) { return Boolean(meta[uid]?.pinned); }
+
+/** Midnight (local time) on the Monday after the week that starts at `start`. */
+function weekAfter(start) {
+  const next = new Date(start);
+  next.setDate(next.getDate() + 7);
+  return next.getTime();
+}
+const finishedSince = (meta, uid, start) => Date.parse(meta[uid]?.completedAt || '') >= start;
+
+/** Everything ticked off since Monday, most recent first: the place to undo a wrong tick. */
+export function finishedThisWeek(tasks, meta, now = Date.now()) {
+  const start = weekStart(now);
+  return tasks
+    .filter(task => !task.deleted && isComplete(meta, task.uid) && finishedSince(meta, task.uid, start))
+    .sort((a, b) => Date.parse(meta[b.uid].completedAt) - Date.parse(meta[a.uid].completedAt));
+}
+
+/**
+ * Pinned items that still matter this week: open ones, and ones finished since Monday.
+ * Older finished picks drop out of the count by themselves.
+ */
+export function picksProgress(tasks, meta, now = Date.now()) {
+  const start = weekStart(now);
+  let done = 0, total = 0;
+  for (const task of tasks) {
+    if (task.deleted || !isPinned(meta, task.uid)) continue;
+    const complete = isComplete(meta, task.uid);
+    if (complete && !finishedSince(meta, task.uid, start)) continue;
+    total += 1;
+    if (complete) done += 1;
+  }
+  return { done, total };
+}
+
+/**
+ * Narrows a plan to chosen groups and/or pinned items. `focus.groups` is a list of group
+ * names (none chosen means every group); `groupOf` says which group a task belongs to.
+ */
+export function applyFocus(tasks, meta, focus, groupOf) {
+  const groups = focus?.groups?.length ? new Set(focus.groups) : null;
+  return tasks.filter(task => (!groups || groups.has(groupOf(task))) && (!focus?.picks || isPinned(meta, task.uid)));
+}
+
+/**
+ * Sorts tasks under headings: overdue, due this week, one group per later week,
+ * no date, and finished. Empty groups are left out. Weeks run Monday to Sunday.
+ */
+export function groupByWeek(tasks, meta, now = Date.now()) {
+  const start = weekStart(now), end = weekAfter(start);
+  const groups = new Map();
+  const put = (order, group, task) => {
+    if (!groups.has(order)) groups.set(order, { ...group, order, tasks: [] });
+    groups.get(order).tasks.push(task);
+  };
+  for (const task of sortByDue(tasks)) {
+    const due = +new Date(task.due);
+    if (isComplete(meta, task.uid)) put(Infinity, { kind: 'done' }, task);
+    else if (!hasDate(task)) put(Number.MAX_SAFE_INTEGER, { kind: 'nodate' }, task);
+    else if (due < now) put(-1, { kind: 'overdue' }, task);
+    else if (due < end) put(0, { kind: 'week', start, end }, task);
+    else { const from = weekStart(due); put(from, { kind: 'later', start: from, end: weekAfter(from) }, task); }
+  }
+  return [...groups.values()].sort((a, b) => a.order - b.order).map(({ order, ...group }) => group);
+}
+
 /** Midnight (local time) on the Monday of the week containing `now`. */
 export function weekStart(now = Date.now()) {
   const d = new Date(now);
@@ -324,9 +392,7 @@ export function weekStart(now = Date.now()) {
  */
 export function weekProgress(tasks, meta, now = Date.now()) {
   const start = weekStart(now);
-  const next = new Date(start);
-  next.setDate(next.getDate() + 7);
-  const end = next.getTime();
+  const end = weekAfter(start);
   let done = 0, total = 0;
   for (const task of tasks) {
     if (task.deleted || !hasDate(task)) continue;

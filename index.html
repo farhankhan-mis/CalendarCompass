@@ -65,6 +65,7 @@
           <p class="eyebrow">School and everyday life, in one place</p>
           <h1 class="view-title">Know what to do <em>next.</em></h1>
           <p class="hero-copy">One plan across everything you have on. Open a section below to focus on just that part.</p>
+          <button class="link-button help-link" type="button" data-help="overview">How this page works</button>
         </div>
         <div class="date-card" aria-label="Today">
           <span id="todayLabel"></span>
@@ -92,6 +93,7 @@
       <header class="view-head">
         <p class="eyebrow">Schoolwork</p>
         <h1 class="view-title">Canvas <em>Compass</em></h1>
+        <button class="link-button help-link" type="button" data-help="canvas">How this page works</button>
       </header>
       <nav class="subtabs" aria-label="Canvas Compass">
         <a href="#canvas" data-subtab="canvas/plan">Plan</a>
@@ -113,9 +115,10 @@
       </div>
       <section class="panel" data-sub="assignments" hidden>
         <div class="panel-heading assignments-heading">
-          <p class="view-copy">Tick the circle when something is done. Select an assignment to set how long it will take or add notes.</p>
+          <p class="view-copy">Tick the circle when something is done. Select an assignment to set how long it will take or add notes. Tap a pin to make it one of your picks.</p>
           <div class="filters">
             <input id="canvasSearch" type="search" placeholder="Search assignments" aria-label="Search assignments">
+            <select id="canvasGroup" aria-label="Show one class"></select>
             <select id="canvasFilter" aria-label="Filter by status">
               <option value="open">Open</option>
               <option value="all">All</option>
@@ -147,6 +150,7 @@
         <div>
           <p class="eyebrow">Everything else</p>
           <h1 class="view-title">Life <em>Compass</em></h1>
+          <button class="link-button help-link" type="button" data-help="life">How this page works</button>
         </div>
         <button class="primary-button" type="button" data-add-item>Add item</button>
       </header>
@@ -169,9 +173,10 @@
       </div>
       <section class="panel" data-sub="items" hidden>
         <div class="panel-heading assignments-heading">
-          <p class="view-copy">Tick the circle when something is done. Select an item to change it, set how long it will take, or add notes.</p>
+          <p class="view-copy">Tick the circle when something is done. Select an item to change it, set how long it will take, or add notes. Tap a pin to make it one of your picks.</p>
           <div class="filters">
             <input id="lifeSearch" type="search" placeholder="Search items" aria-label="Search items">
+            <select id="lifeGroup" aria-label="Show one list"></select>
             <select id="lifeFilter" aria-label="Filter by status">
               <option value="open">Open</option>
               <option value="all">All</option>
@@ -190,6 +195,7 @@
         <div>
           <p class="eyebrow">How it is going</p>
           <h1 class="view-title">Insights</h1>
+          <button class="link-button help-link" type="button" data-help="insights">How this page works</button>
         </div>
         <label class="field inline" id="insightScopeField">Show
           <select id="insightScope">
@@ -223,6 +229,7 @@
       <header class="view-head">
         <p class="eyebrow">Make it yours</p>
         <h1 class="view-title">Settings</h1>
+        <button class="link-button help-link" type="button" data-help="settings">How this page works</button>
       </header>
       <div class="settings-grid">
         <section class="panel">
@@ -280,9 +287,9 @@
         </section>
         <section class="panel">
           <h2>Help and feedback</h2>
-          <p class="view-copy">See the short introduction again, or tell the person who runs this app what is broken, confusing, or missing.</p>
+          <p class="view-copy">Take the tour of every tab again, or tell the person who runs this app what is broken, confusing, or missing.</p>
           <div class="button-row">
-            <button id="replayIntro" class="secondary-button" type="button">Replay the introduction</button>
+            <button id="replayIntro" class="secondary-button" type="button">Replay the tour</button>
             <button id="openFeedback" class="secondary-button" type="button">Send feedback</button>
           </div>
         </section>
@@ -366,7 +373,7 @@
         <button id="introBack" class="secondary-button" type="button">Back</button>
         <button id="introNext" class="primary-button" type="button">Next</button>
       </div>
-      <button id="introSkip" class="quiet-button" type="button">Skip the introduction</button>
+      <button id="introSkip" class="quiet-button" type="button">Skip the tour</button>
     </div>
   </dialog>
 

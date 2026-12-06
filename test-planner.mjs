@@ -47,7 +47,7 @@ assert.equal(safeUrl(undefined), '');
 // --- Metadata timestamps ----------------------------------------------------
 const m = {};
 updateMeta(m, 'a', { completed: true }, '2026-12-05T10:00:00.000Z');
-assert.deepEqual(m.a, { completed: true, effort: DEFAULT_EFFORT, notes: '', actual: null, completedAt: '2026-12-05T10:00:00.000Z', updatedAt: '2026-12-05T10:00:00.000Z' });
+assert.deepEqual(m.a, { completed: true, effort: DEFAULT_EFFORT, notes: '', actual: null, completedAt: '2026-12-05T10:00:00.000Z', pinned: false, updatedAt: '2026-12-05T10:00:00.000Z' });
 updateMeta(m, 'a', { actual: 45 }, '2026-12-05T10:30:00.000Z');
 assert.equal(m.a.completedAt, '2026-12-05T10:00:00.000Z', 'recording the time taken does not move the finish time');
 updateMeta(m, 'b', { completed: true, actual: 30 }, 't1');
@@ -93,7 +93,7 @@ assert.deepEqual(migrated.tasks[0], {
   uid: 'old', title: 'Essay', course: 'ENG', description: '', url: '',
   due: '2026-12-10T05:00:00.000Z', section: 'canvas', source: '', updatedAt: LEGACY_TIMESTAMP, deleted: false
 });
-assert.deepEqual(migrated.meta, { old: { completed: true, effort: DEFAULT_EFFORT, notes: 'draft', actual: null, completedAt: null, updatedAt: LEGACY_TIMESTAMP } });
+assert.deepEqual(migrated.meta, { old: { completed: true, effort: DEFAULT_EFFORT, notes: 'draft', actual: null, completedAt: null, pinned: false, updatedAt: LEGACY_TIMESTAMP } });
 assert.deepEqual(migrateState(migrated), migrated, 'migrating twice changes nothing');
 for (const bad of [null, undefined, 'text', 42, {}, { tasks: 'x', meta: [] }]) {
   const state = migrateState(bad);

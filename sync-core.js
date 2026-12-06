@@ -18,9 +18,14 @@ const TASK_TIERS = [
   TASK_COLUMNS.filter(column => column !== 'section'),
   TASK_COLUMNS.filter(column => column !== 'section' && column !== 'source')
 ];
-export const META_COLUMNS = ['uid', 'completed', 'effort', 'notes', 'actual_minutes', 'completed_at', 'updated_at', 'synced_at'];
-// For a database that has not had supabase/005_time_tracking.sql run yet.
-const META_COLUMNS_BASIC = META_COLUMNS.filter(column => column !== 'actual_minutes' && column !== 'completed_at');
+export const META_COLUMNS = ['uid', 'completed', 'effort', 'notes', 'actual_minutes', 'completed_at', 'pinned', 'updated_at', 'synced_at'];
+// Each step down drops the most recent addition: without supabase/007 (pinned),
+// then also without supabase/005 (actual_minutes, completed_at).
+const META_TIERS = [
+  META_COLUMNS,
+  META_COLUMNS.filter(column => column !== 'pinned'),
+  META_COLUMNS.filter(column => !['pinned', 'actual_minutes', 'completed_at'].includes(column))
+];
 const PAGE_SIZE = 500;
 const PUSH_CHUNK = 200;
 // Each pull re-reads the last minute before its bookmark, in case a row written by
@@ -28,7 +33,7 @@ const PUSH_CHUNK = 200;
 const OVERLAP_MS = 60000;
 
 export function emptySyncState() {
-  return { userId: null, cursors: { tasks: null, task_meta: null }, known: { tasks: {}, task_meta: {} }, lastSyncedAt: null };
+  return { userId: null, cursors: { tasks: null, task_meta: null }, known: { tasks: {}, task_meta: {} }, lastSyncedAt: null, waitingPins: [] };
 }
 
 /** Accepts anything read from storage and returns a valid sync state. */
@@ -40,7 +45,8 @@ export function normalizeSyncState(raw) {
     userId: typeof raw.userId === 'string' ? raw.userId : null,
     cursors: { tasks: raw.cursors?.tasks || null, task_meta: raw.cursors?.task_meta || null },
     known: { tasks: map(raw.known?.tasks), task_meta: map(raw.known?.task_meta) },
-    lastSyncedAt: raw.lastSyncedAt || null
+    lastSyncedAt: raw.lastSyncedAt || null,
+    waitingPins: Array.isArray(raw.waitingPins) ? raw.waitingPins.filter(uid => typeof uid === 'string') : []
   };
 }
 
@@ -63,7 +69,7 @@ export function metaToRow(uid, entry) {
     notes: clamp(entry.notes, 10000),
     actual_minutes: entry.actual > 0 ? Math.min(6000, Math.round(entry.actual)) : null,
     completed_at: entry.completed && entry.completedAt ? entry.completedAt : null,
-    updated_at: entry.updatedAt
+    pinned: Boolean(entry.pinned), updated_at: entry.updatedAt
   };
 }
 
@@ -88,6 +94,8 @@ function rowToMeta(row, local) {
     completed, effort: Number(row.effort) > 0 ? Number(row.effort) : DEFAULT_EFFORT,
     notes: String(row.notes || ''),
     actual: completed ? actual : null, completedAt: completed ? completedAt : null,
+    // Same field order as planner.js, so an unchanged record compares as unchanged.
+    pinned: 'pinned' in row ? Boolean(row.pinned) : Boolean(local?.pinned),
     updatedAt: iso(row.updated_at)
   };
 }
@@ -176,14 +184,24 @@ export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 
   }
   const columns = TASK_TIERS[sync.taskTier];
   const applyMeta = rows => { report.pulled += applyRemoteMeta(state, sync, rows); };
-  try {
-    if (sync.basicMeta) await pullTable(api, sync, 'task_meta', META_COLUMNS_BASIC, applyMeta);
-    else await pullTable(api, sync, 'task_meta', META_COLUMNS, applyMeta);
-  } catch (error) {
-    if (sync.basicMeta || error?.status !== 400) throw error;
-    sync.basicMeta = true;
-    await pullTable(api, sync, 'task_meta', META_COLUMNS_BASIC, applyMeta);
+  sync.metaTier ||= 0;
+  // Pins made while the database could not hold them were remembered. Whenever the full
+  // set of columns is about to be tried, stamp those records as changed first, so the copy
+  // on this device (the only one that knows about the pin) is the one that wins and is sent.
+  if (sync.metaTier === 0 && sync.waitingPins?.length) {
+    // Never earlier than the record's own stamp, in case this device's clock is behind.
+    const later = entry => new Date(Math.max(Date.parse(now()), Date.parse(entry.updatedAt) + 1)).toISOString();
+    for (const uid of sync.waitingPins) if (state.meta[uid]) state.meta[uid] = { ...state.meta[uid], updatedAt: later(state.meta[uid]) };
   }
+  for (;;) {
+    try { await pullTable(api, sync, 'task_meta', META_TIERS[sync.metaTier], applyMeta); break; }
+    catch (error) {
+      if (error?.status !== 400 || sync.metaTier >= META_TIERS.length - 1) throw error;
+      sync.metaTier += 1;
+    }
+  }
+  const metaColumns = META_TIERS[sync.metaTier];
+  if (metaColumns.includes('pinned')) sync.waitingPins = [];
   const pending = pendingRows(state, sync);
   if (!columns.includes('section')) {
     // A database that cannot record the section would hand Life items to other devices as
@@ -194,7 +212,12 @@ export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 
     for (const row of pending.tasks) delete row.section;
   }
   if (!columns.includes('source')) for (const row of pending.tasks) delete row.source;
-  if (sync.basicMeta) for (const row of pending.task_meta) { delete row.actual_minutes; delete row.completed_at; }
+  // A database that cannot record pins yet: everything else about a pinned item is sent,
+  // and the item is remembered so its pin follows once the database is updated.
+  if (!metaColumns.includes('pinned')) {
+    sync.waitingPins = [...new Set([...(sync.waitingPins || []), ...pending.task_meta.filter(row => row.pinned).map(row => row.uid)])];
+  }
+  for (const row of pending.task_meta) for (const column of ['pinned', 'actual_minutes', 'completed_at']) if (!metaColumns.includes(column)) delete row[column];
   await pushTable(api, sync, 'tasks', pending.tasks, report);
   await pushTable(api, sync, 'task_meta', pending.task_meta, report);
   sync.lastSyncedAt = now();

@@ -1,7 +1,8 @@
 import { parseIcs } from './ics-parser.js';
 import {
-  DAY_MS, addItem, buildWeekPlan, daysUntil, editItem, effortOf, hasDate, isPastDue, learnFactors, listCalendars,
-  mergeImport, migrateState, rankByPriority, safeUrl, setCalendarDeleted, setDeleted, updateMeta,
+  DAY_MS, addItem, applyFocus, buildWeekPlan, daysUntil, editItem, effortOf, finishedThisWeek, groupByWeek, hasDate,
+  isPastDue, isPinned, learnFactors, listCalendars, mergeImport, migrateState, picksProgress, rankByPriority, safeUrl,
+  setCalendarDeleted, setDeleted, updateMeta,
   weekProgress, isComplete as metaComplete, isOverdue as taskOverdue
 } from './planner.js';
 import { miniCompass, repairCompass, setRepair } from './compass.js';
@@ -11,7 +12,7 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '0.8.1';
+const APP_VERSION = '0.8.2';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -55,7 +56,12 @@ function loadPrefs() {
     // A section can be hidden, but never both.
     showCanvas: saved.showCanvas !== false || saved.showLife === false,
     showLife: saved.showLife !== false,
-    introSeen: saved.introSeen === true
+    introSeen: saved.introSeen === true,
+    // What each plan is narrowed to: chosen classes or lists, and "my picks only".
+    focus: Object.fromEntries(['all', 'canvas', 'life'].map(scope => [scope, {
+      groups: Array.isArray(saved.focus?.[scope]?.groups) ? saved.focus[scope].groups.filter(name => typeof name === 'string') : [],
+      picks: saved.focus?.[scope]?.picks === true
+    }]))
   };
 }
 function savePrefs() {
@@ -95,6 +101,56 @@ function escapeHtml(value = '') {
   return value.replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]);
 }
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const shortDay = time => new Date(time).toLocaleDateString([], { month: 'short', day: 'numeric' });
+
+// --- Pins and focus -----------------------------------------------------------------
+const PIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 3.5 3.5V14h-11v-1.5L10 9z"/><path d="M12 14v7"/></svg>';
+function pinHtml(task) {
+  const on = isPinned(state.meta, task.uid);
+  return `<button class="pin-button" type="button" data-pin="${escapeHtml(task.uid)}" aria-pressed="${on}" aria-label="${on ? 'Unpin' : 'Pin'} ${escapeHtml(task.title)}" title="${on ? 'One of your picks. Tap to unpin.' : 'Pin as one of your picks'}">${PIN_ICON}</button>`;
+}
+/** What a plan's focus buttons stand for: the two sections on the Overview, classes or lists elsewhere. */
+const groupOf = scope => task => (scope === 'all' ? task.section : task.course);
+const groupLabel = (scope, name) => (scope === 'all' ? NAMES[name] : name);
+/** The saved focus for a plan, minus any class or list that no longer exists. */
+function focusFor(scope, tasks) {
+  const focus = prefs.focus[scope];
+  const names = new Set(tasks.map(groupOf(scope)));
+  focus.groups = focus.groups.filter(name => names.has(name));
+  return focus;
+}
+function focusBarHtml(scope, tasks, focus, week) {
+  const key = groupOf(scope);
+  const names = [...new Set(tasks.map(key))].sort((a, b) => (scope === 'all' ? a.localeCompare(b) : a.localeCompare(b)));
+  const chips = names.length > 1 ? names.map(name => {
+    const open = tasks.some(task => key(task) === name && !isComplete(task));
+    return `<button type="button" class="chip ${open ? '' : 'quiet'}" data-focus-group="${escapeHtml(name)}" data-scope="${scope}" aria-pressed="${focus.groups.includes(name)}">${escapeHtml(groupLabel(scope, name))}</button>`;
+  }).join('') : '';
+  const picks = picksProgress(tasks, state.meta);
+  const picksChip = `<button type="button" class="chip picks" data-focus-picks data-scope="${scope}" aria-pressed="${focus.picks}">${PIN_ICON}My picks only${picks.total ? ` <small>${picks.done} of ${picks.total} done</small>` : ''}</button>`;
+  const active = focus.groups.length > 0 || focus.picks;
+  let line = '';
+  if (focus.picks && !picks.total) {
+    line = 'Nothing is pinned yet. Tap the pin beside any item to make it one of your picks.';
+  } else if (active) {
+    const mine = weekProgress(applyFocus(tasks, state.meta, focus, key), state.meta);
+    const what = [...focus.groups.map(name => groupLabel(scope, name)), ...(focus.picks ? ['my picks'] : [])].join(', ');
+    line = `<strong>${escapeHtml(what[0].toUpperCase() + what.slice(1))}:</strong> ${mine.total ? `${mine.done} of ${mine.total} done this week` : 'nothing due this week'}.`
+      + (week.total ? ` The compass counts all ${plural(week.total, WORDS[scope])} due this week.` : '');
+  }
+  return `<section class="focus-bar" aria-label="Choose what this plan shows">
+      <div class="chips"><span class="eyebrow">Show</span>${chips}${picksChip}${active ? `<button type="button" class="link-button" data-focus-clear data-scope="${scope}">Clear</button>` : ''}</div>
+      ${line ? `<p class="focus-line" role="status">${line}</p>` : ''}
+    </section>`;
+}
+/** Everything ticked off since Monday, each with a way back. */
+function finishedHtml(tasks) {
+  const done = finishedThisWeek(tasks, state.meta);
+  if (!done.length) return '';
+  const rows = done.slice(0, 8).map(task => `<div class="plan-row"><span class="plan-dot" style="--course:${courseColor(task.course)}"></span><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.course)} · finished ${new Date(state.meta[task.uid].completedAt).toLocaleDateString([], { weekday: 'long' })}</small></div><button class="secondary-button small" type="button" data-putback="${escapeHtml(task.uid)}" aria-label="Put back ${escapeHtml(task.title)}">Put back</button></div>`).join('');
+  const more = done.length > 8 ? `<p class="view-copy plan-note">And ${done.length - 8} more. Find them on the list page with the filter set to Completed.</p>` : '';
+  return `<div class="daily-plan finished-week"><h3>Finished this week<span>${done.length}</span></h3><p class="view-copy plan-note">Ticked the wrong one? Put it back and it returns to your plan.</p>${rows}${more}</div>`;
+}
 
 // --- Tabs -------------------------------------------------------------------------
 function currentRoute() {
@@ -191,10 +247,24 @@ function mendCompass(root, scope, week) {
   if (from === fraction) return;
   const svg = root.querySelector('.repair');
   setRepair(svg, from);
-  requestAnimationFrame(() => requestAnimationFrame(() => {
+  const finishing = fraction === 1 && week.total > 0;
+  const play = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!svg.isConnected) return;
     setRepair(svg, fraction);
-    if (fraction === 1 && week.total) svg.classList.add('mended');
+    if (finishing) svg.classList.add('mended');
   }));
+  // The last piece is worth watching: bring the compass into view first, then finish it.
+  if (finishing) glideTo(root.querySelector('.week-band'), play); else play();
+}
+/** Scrolls smoothly until `el` is in view, then calls `then` once the page has stopped moving. */
+function glideTo(el, then) {
+  const box = el.getBoundingClientRect();
+  if (box.top >= 0 && box.bottom <= innerHeight) { then(); return; }
+  let waiting = true;
+  const go = () => { if (!waiting) return; waiting = false; removeEventListener('scrollend', go); then(); };
+  addEventListener('scrollend', go, { once: true });
+  setTimeout(go, 1100); // for browsers that do not announce the end of a scroll
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 const TIME_OPTIONS = [[60, '1 hour'], [120, '2 hours'], [180, '3 hours'], [240, '4 hours'], [360, '6 hours']];
@@ -212,8 +282,14 @@ function renderPlan(scope) {
   const action = scope === 'canvas' ? '<label class="text-button" for="fileInput">Import updated file</label>'
     : scope === 'life' ? '<button class="text-button" type="button" data-add-item>Add item</button>' : '';
   const week = weekProgress(tasks, state.meta, now);
+  // The focus buttons narrow the next move and the schedule. The compass and the numbers do not change.
+  const focus = focusFor(scope, tasks);
+  const focused = focus.groups.length > 0 || focus.picks;
+  const inView = applyFocus(tasks, state.meta, focus, groupOf(scope));
+  const openInView = inView.filter(task => !isComplete(task));
   root.innerHTML = `
     ${weekBandHtml(scope, week, week.total ? week.done / week.total : 1)}
+    ${focusBarHtml(scope, tasks, focus, week)}
     <div class="summary-grid">
       <article class="summary-card"><span>Due in 7 days</span><strong>${dueSoon.filter(task => +new Date(task.due) >= now).length}</strong></article>
       <article class="summary-card"><span>Workload</span><strong>${hours(dueSoon.reduce((sum, task) => sum + effort(task), 0))}</strong></article>
@@ -229,21 +305,23 @@ function renderPlan(scope) {
           <div class="heading-mark">${miniCompass(open.length > 0)}<div><p class="eyebrow">Smart priority</p><h2>Your next move</h2></div></div>
           ${action}
         </div>
-        <div class="next-move">${nextMoveHtml(open, scope)}</div>
+        <div class="next-move">${nextMoveHtml(openInView, scope, focused)}</div>
         <div class="plan-settings">
           <label>Time per day
             <select class="time-select">${TIME_OPTIONS.map(([value, label]) => `<option value="${value}" ${value === planMinutes ? 'selected' : ''}>${label}</option>`).join('')}</select>
           </label>
         </div>
-        ${weekHtml(open, scope)}
+        ${weekHtml(openInView, scope)}
+        ${finishedHtml(inView)}
       </section>
       <aside class="panel course-panel">${scope === 'all' ? sectionsHtml() : groupsHtml(tasks, scope)}</aside>
     </div>`;
   mendCompass(root, scope, week);
 }
 
-function nextMoveHtml(open, scope) {
+function nextMoveHtml(open, scope, focused = false) {
   const next = rankByPriority(open, state.meta)[0];
+  if (!next && focused) return `<div class="empty-state">${miniCompass()}<strong>Nothing open in this view.</strong><p>Choose Clear above to see everything again.</p></div>`;
   if (!next) return `<div class="empty-state">${miniCompass()}<strong>Nothing on the horizon.</strong><p>You’re caught up${scope === 'all' ? '' : ' in this section'}. Nicely done.</p></div>`;
   const url = safeUrl(next.url);
   const reason = isOverdue(next) ? 'This is overdue, so it gets first priority.'
@@ -258,6 +336,7 @@ function nextMoveHtml(open, scope) {
     <div class="task-actions">
       ${url ? `<a class="secondary-button" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open in Canvas</a>` : ''}
       <button class="primary-button complete-action" data-uid="${escapeHtml(next.uid)}">Mark complete</button>
+      ${pinHtml(next)}
     </div>`;
 }
 
@@ -268,7 +347,7 @@ function weekHtml(open, scope) {
   const days = plan.days.map((day, index) => {
     if (!day.items.length && index > 0) return '';
     const rows = day.items.map(({ task, minutes, late }) =>
-      `<div class="plan-row"><span class="plan-dot" style="--course:${courseColor(task.course)}"></span><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.course)}${late ? ' · <span class="late">after its deadline</span>' : ''}</small></div><b>${minutes} min</b></div>`
+      `<div class="plan-row"><span class="plan-dot" style="--course:${courseColor(task.course)}"></span><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.course)}${late ? ' · <span class="late">after its deadline</span>' : ''}</small></div>${pinHtml(task)}<b>${minutes} min</b></div>`
     ).join('');
     return `<h3>${dayName(day.date, index)}<span>${hours(day.planned)} of ${hours(day.capacity)}</span></h3>${rows || '<p class="plan-free">Nothing planned. Enjoy it, or get ahead.</p>'}`;
   }).join('');
@@ -359,9 +438,9 @@ function groupsHtml(tasks, scope) {
   const grouped = tasks.reduce((acc, t) => ((acc[t.course] ||= []).push(t), acc), {});
   const rows = Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b)).map(([course, items]) => {
     const open = items.filter(t => !isComplete(t)).length;
-    return `<div class="course-row"><span style="--course:${courseColor(course)}"></span><div><strong>${escapeHtml(course)}</strong><small>${open} open · ${items.length} total</small></div></div>`;
+    return `<button type="button" class="course-row" data-open-group="${escapeHtml(course)}" data-section="${scope}" aria-label="${escapeHtml(course)}: ${open} open, ${items.length} total. Show them all."><span style="--course:${courseColor(course)}"></span><div><strong>${escapeHtml(course)}</strong><small>${open} open · ${items.length} total</small></div><i class="row-go" aria-hidden="true">→</i></button>`;
   }).join('');
-  return `<div class="panel-heading"><div><p class="eyebrow">At a glance</p><h2>${scope === 'canvas' ? 'Courses' : 'Lists'}</h2></div></div><div class="course-list">${rows}</div>`;
+  return `<div class="panel-heading"><div><p class="eyebrow">Tap one to see everything in it</p><h2>${scope === 'canvas' ? 'Courses' : 'Lists'}</h2></div></div><div class="course-list">${rows}</div>`;
 }
 
 function renderList(section) {
@@ -376,8 +455,14 @@ function renderList(section) {
   }
   const query = $(`#${section}Search`).value.toLowerCase();
   const filter = $(`#${section}Filter`).value;
+  // The class (or list) chooser: rebuilt each time, keeping the choice while it still exists.
+  const names = [...new Set(mine.filter(task => !task.deleted).map(task => task.course))].sort();
+  if (!names.includes(listGroup[section])) listGroup[section] = '';
+  $(`#${section}Group`).innerHTML = `<option value="">All ${section === 'canvas' ? 'classes' : 'lists'}</option>` +
+    names.map(name => `<option value="${escapeHtml(name)}" ${name === listGroup[section] ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('');
   const tasks = mine.filter(task => {
     if (task.deleted !== (filter === 'removed')) return false;
+    if (listGroup[section] && task.course !== listGroup[section]) return false;
     const matchesText = `${task.title} ${task.course}`.toLowerCase().includes(query);
     const matchesStatus = filter === 'all' || filter === 'removed' || (filter === 'completed' && isComplete(task)) || (filter === 'overdue' && isOverdue(task)) || (filter === 'open' && !isComplete(task));
     return matchesText && matchesStatus;
@@ -389,7 +474,7 @@ function renderList(section) {
       ? `<p class="list-note"><button type="button" class="link-button" data-show="completed" data-show-in="${section}">Show ${plural(finishedCount, `completed ${word}`)}</button></p>`
       : '';
   const when = task => task.deleted ? 'Removed' : isComplete(task) ? 'Done' : formatDue(task);
-  list.innerHTML = (filter === 'completed' ? hint : '') + (tasks.length ? tasks.map(task => `
+  const row = task => `
     <article class="assignment-row ${isComplete(task) || task.deleted ? 'done' : ''}">
       <button class="check-button" data-complete="${escapeHtml(task.uid)}" ${task.deleted ? 'disabled' : ''} aria-label="${isComplete(task) ? 'Reopen' : 'Complete'} ${escapeHtml(task.title)}">${isComplete(task) ? '✓' : ''}</button>
       <div class="assignment-main" data-edit="${escapeHtml(task.uid)}" role="button" tabindex="0">
@@ -397,8 +482,35 @@ function renderList(section) {
         <strong>${escapeHtml(task.title)}</strong>
         <small>${effort(task)} min${state.meta[task.uid]?.notes ? ' · Notes added' : ''}</small>
       </div>
+      ${task.deleted ? '<span></span>' : pinHtml(task)}
       <div class="assignment-due ${!task.deleted && isOverdue(task) ? 'late' : ''}">${when(task)}</div>
-    </article>`).join('') : `<div class="empty-state"><strong>No ${word}s found.</strong><p>Try a different filter or search.</p></div>`) + (filter === 'open' ? hint : '');
+    </article>`;
+  // Removed and Completed are plain lists. Everything else sits under week headings,
+  // Monday to Sunday, matching the week the compass counts.
+  const heading = group => {
+    const range = group.start ? `${shortDay(group.start)} to ${shortDay(group.end - 1)}` : '';
+    const count = `<span>${plural(group.tasks.length, word)}</span>`;
+    if (group.kind === 'overdue') return `<h3 class="week-heading late">Overdue${count}</h3>`;
+    if (group.kind === 'week') return `<h3 class="week-heading">Due this week · ${range}${count}</h3>`;
+    if (group.kind === 'later') return `<h3 class="week-heading">Due ${range}${count}</h3>`;
+    return `<h3 class="week-heading">No date${count}</h3>`;
+  };
+  const grouped = () => groupByWeek(tasks, state.meta).map(group => group.kind === 'done'
+    ? `<details class="finished-group" data-finished="${section}" ${finishedOpen[section] ? 'open' : ''}><summary>Finished<span>${plural(group.tasks.length, word)}</span></summary><p class="list-note">Tap a green tick to put that ${word} back on your list.</p>${group.tasks.map(row).join('')}</details>`
+    : heading(group) + group.tasks.map(row).join('')).join('');
+  const body = !tasks.length ? `<div class="empty-state"><strong>No ${word}s found.</strong><p>Try a different filter or search.</p></div>`
+    : filter === 'removed' || filter === 'completed' ? tasks.map(row).join('') : grouped();
+  list.innerHTML = (filter === 'completed' ? hint : '') + body + (filter === 'open' ? hint : '');
+}
+const listGroup = { canvas: '', life: '' };
+const finishedOpen = { canvas: false, life: false };
+/** From a plan: open the list page showing everything in one class or list. */
+function openGroup(section, name) {
+  listGroup[section] = name;
+  $(`#${section}Filter`).value = 'all';
+  $(`#${section}Search`).value = '';
+  location.hash = `#${section}/${section === 'canvas' ? 'assignments' : 'items'}`;
+  renderList(section);
 }
 
 function renderCalendars() {
@@ -524,6 +636,31 @@ function toggleComplete(uid, source) {
     if (animate) for (const count of document.querySelectorAll('.completed-count')) count.classList.add('bump');
   }, animate ? 620 : 0);
 }
+/** Pins or unpins an item, then puts the keyboard back on the same pin. */
+function togglePin(uid) {
+  const on = !isPinned(state.meta, uid);
+  updateMeta(state.meta, uid, { pinned: on });
+  saveState();
+  render();
+  document.querySelector(`[data-view]:not([hidden]) [data-sub]:not([hidden]) [data-pin="${CSS.escape(uid)}"], [data-view="overview"]:not([hidden]) [data-pin="${CSS.escape(uid)}"]`)?.focus();
+  toast(on ? 'Pinned. Switch on “My picks only” on a plan to see just your picks.' : 'Unpinned.');
+}
+/** A focus button was pressed: a class or list, "My picks only", or Clear. */
+function changeFocus(button) {
+  const scope = button.dataset.scope;
+  const focus = prefs.focus[scope];
+  let again = '[data-focus-picks]';
+  if ('focusClear' in button.dataset) { focus.groups = []; focus.picks = false; }
+  else if ('focusPicks' in button.dataset) focus.picks = !focus.picks;
+  else {
+    const name = button.dataset.focusGroup;
+    focus.groups = focus.groups.includes(name) ? focus.groups.filter(other => other !== name) : [...focus.groups, name];
+    again = `[data-focus-group="${CSS.escape(name)}"]`;
+  }
+  savePrefs();
+  render();
+  $(`#plan${scope[0].toUpperCase()}${scope.slice(1)} ${again}`)?.focus();
+}
 // After finishing something: one tap to record how long it really took.
 let timeCardTimer;
 function hideTimeCard() { clearTimeout(timeCardTimer); $('#timeCard').hidden = true; }
@@ -610,31 +747,52 @@ function saveItem() {
   toast($('#itemUid').value ? 'Saved.' : 'Added to Life Compass.');
 }
 
-// --- Introduction -----------------------------------------------------------------
-const INTRO = [
-  ['Welcome to Calendar Compass', 'One place for what you need to do and when. It works on this device straight away, with no account, and keeps working offline.'],
-  ['Two sections', 'Canvas Compass is for schoolwork: add the calendar file from Canvas and your assignments appear. Life Compass is for everything else: errands, bills, appointments, chores. Not a student? You can switch Canvas Compass off in Settings.'],
-  ['Add things, then tick them off', 'In Life Compass, choose “Add item”, give it a name, a list such as Home or Car, and a date if it has one. Tick the circle when it is done. Ticked the wrong one? Choose Undo, or find it under Completed.'],
-  ['A plan that fits your day', 'Tell the app how much time you have per day. It spreads your work across the week, earliest deadline first, and warns you when a week will not fit. Each week starts with a compass in pieces; everything you tick off puts a piece back. The Overview plans everything together; each section also has its own plan.'],
-  ['Phone and computer in step', 'Choose “Sync devices” to make a free account and see the same lists everywhere. You can replay this introduction, change how the app looks, and send feedback from Settings.']
+// --- Guided tour ------------------------------------------------------------------
+// Each step names the page it describes; the app turns to that page behind the tour.
+// `help` says which page's "How this page works" link replays the step.
+const TOUR = [
+  { at: 'overview', help: [], title: 'Welcome to Calendar Compass', text: 'One place for what you need to do and when. It works on this device straight away, with no account, and keeps working offline. This tour walks through each tab. Skip it whenever you like: you can replay it from Settings, and every tab has a “How this page works” link.' },
+  { at: 'overview', help: ['overview'], title: 'Overview: the weekly compass', text: 'Every Monday the compass starts in pieces. Each thing you tick off that is due this week puts a piece back, and when everything is done the compass is whole. The count beside it always says exactly where you stand. Anything left over from last week carries in.' },
+  { at: 'overview', help: ['overview'], title: 'Overview: what to do next', text: '“Your next move” is the most pressing thing across everything you have on. Under it, your week is laid out day by day, fitted to the time you say you have. If the week will not fit, a warning names what is at risk.' },
+  { at: 'overview', help: ['overview'], title: 'Overview: focus on part of it', text: 'The buttons under the compass narrow the plan: show only one section, or switch on “My picks only”. To pick something, tap the pin beside it. Narrowing changes what the plan shows, never the compass. That still needs everything due this week.' },
+  { at: 'canvas/calendars', needs: 'canvas', help: ['canvas'], title: 'Canvas: bring in your schoolwork', text: 'In Canvas, open Calendar, choose Calendar Feed, and download the .ics file. Then choose that file here, under Canvas, Calendars. Add it again whenever new work is posted; nothing is duplicated. Added the wrong file? Remove it on this same page.' },
+  { at: 'canvas', needs: 'canvas', help: ['canvas'], title: 'Canvas: plan by class', text: 'The Plan page works like the Overview, for schoolwork only. The buttons under the compass are your classes: tap one or more to plan just those. Under Courses, tap a class to open everything it has set.' },
+  { at: 'canvas/assignments', needs: 'canvas', help: ['canvas'], title: 'Canvas: every assignment', text: 'Assignments sit under headings: Overdue, Due this week, then each week after. Tick the circle when something is done. Select an assignment to set how long it will take or add notes. The class chooser and the search box narrow the list.' },
+  { at: 'life', needs: 'life', help: ['life'], title: 'Life: add anything', text: 'Choose “Add item”. Give it a name, a list such as Home, Car or Bills, and a date and time if it has one. Life Compass has its own compass and plan, and the buttons under the compass are your lists.' },
+  { at: 'life/items', needs: 'life', help: ['life'], title: 'Life: your items', text: 'Everything you have added, under the same week headings. Items without a date wait here under “No date” and are not put into the weekly plan. Select an item to change its name, list, date, or how long it will take.' },
+  { at: 'overview', help: ['overview', 'canvas', 'life'], title: 'Ticked the wrong thing?', text: 'Choose Undo on the message that appears. If the message has gone, every plan has a “Finished this week” list with a Put back button. Older finished work is on the Assignments or Items page, under Finished: tap its green tick.' },
+  { at: 'insights', help: ['insights'], title: 'Insights: how it is going', text: 'See what you finished each week, how often you were on time, and where your hours go. When you tick something off, the app asks how long it took. Answer, and future plans adjust to how long things really take you.' },
+  { at: 'settings', help: ['settings'], title: 'Settings: sync and account', text: 'Choose “Sync devices” to make a free account and see the same lists on your phone and computer. Your password, two-step sign-in and signing out are all in there. Without an account, everything simply stays on this device.' },
+  { at: 'settings', help: ['settings'], title: 'Settings: make it yours', text: 'Choose light or dark, how much time you have on a normal day, and which screen opens first. Not a student? Switch Canvas Compass off. You can also add deadline alerts to your phone’s calendar, replay this tour, and send feedback.' }
 ];
-let introAt = 0;
-function showIntro(step = 0) {
+let tour = [], introAt = 0, tourReturn = null;
+/** Starts the whole tour, or only the steps for one page ('overview', 'canvas', …). */
+function startTour(page = '') {
+  tour = TOUR.filter(step => (!step.needs || shown(step.needs)) && (!page || step.help.includes(page)));
+  if (!tour.length) return;
+  tourReturn = location.hash;
+  showIntro(0);
+}
+function showIntro(step) {
   introAt = step;
-  const [title, text] = INTRO[step];
-  $('#introStep').textContent = `${step + 1} of ${INTRO.length}`;
+  const { at, title, text } = tour[step];
+  if (location.hash.slice(1) !== at) location.hash = `#${at}`;
+  $('#introStep').textContent = `${step + 1} of ${tour.length}`;
   $('#introTitle').textContent = title;
   $('#introText').textContent = text;
-  $('#introDots').innerHTML = INTRO.map((_, index) => `<i class="${index === step ? 'on' : ''}"></i>`).join('');
+  $('#introDots').innerHTML = tour.map((_, index) => `<i class="${index === step ? 'on' : ''}"></i>`).join('');
   $('#introBack').hidden = step === 0;
-  $('#introNext').textContent = step === INTRO.length - 1 ? 'Get started' : 'Next';
-  $('#introSkip').hidden = step === INTRO.length - 1;
+  $('#introNext').textContent = step === tour.length - 1 ? 'Done' : 'Next';
+  $('#introSkip').hidden = step === tour.length - 1;
   if (!$('#introDialog').open) $('#introDialog').showModal();
   $('#introTitle').focus();
 }
 function endIntro() {
   prefs.introSeen = true; savePrefs();
   if ($('#introDialog').open) $('#introDialog').close();
+  // Back to where the person was before the tour moved the app around.
+  if (tourReturn !== null && location.hash !== tourReturn) location.hash = tourReturn || '#overview';
+  tourReturn = null;
 }
 
 // --- Feedback ---------------------------------------------------------------------
@@ -709,6 +867,7 @@ $('#openSync').addEventListener('click', () => $('#syncButton').click());
 for (const section of ['canvas', 'life']) {
   $(`#${section}Search`).addEventListener('input', () => renderList(section));
   $(`#${section}Filter`).addEventListener('change', () => renderList(section));
+  $(`#${section}Group`).addEventListener('change', e => { listGroup[section] = e.target.value; renderList(section); });
 }
 document.addEventListener('change', e => {
   const select = e.target.closest('.time-select');
@@ -729,8 +888,23 @@ document.addEventListener('click', e => {
   const took = e.target.closest('[data-took]'); if (took) recordTime(took.dataset.tookUid, Number(took.dataset.took));
   const calendar = e.target.closest('[data-calendar]'); if (calendar) toggleCalendar(calendars[Number(calendar.dataset.calendar)]);
   if (e.target.closest('[data-add-item]')) openItemDialog();
+  const pin = e.target.closest('[data-pin]');
+  if (pin) { togglePin(pin.dataset.pin); return; }
+  const back = e.target.closest('[data-putback]');
+  if (back) { if (metaComplete(state.meta, back.dataset.putback)) toggleComplete(back.dataset.putback); return; }
+  const group = e.target.closest('[data-open-group]');
+  if (group) { openGroup(group.dataset.section, group.dataset.openGroup); return; }
+  const help = e.target.closest('[data-help]');
+  if (help) { startTour(help.dataset.help); return; }
+  const chip = e.target.closest('[data-focus-group], [data-focus-picks], [data-focus-clear]');
+  if (chip) changeFocus(chip);
   const close = e.target.closest('[data-close]'); if (close) close.closest('dialog').close();
 });
+// Remember whether "Finished" is open on a list page, so it stays that way after a tick.
+document.addEventListener('toggle', e => {
+  const section = e.target.dataset?.finished;
+  if (section) finishedOpen[section] = e.target.open;
+}, true);
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
   const edit = e.target.closest?.('[data-edit]');
@@ -751,11 +925,11 @@ $('#removeButton').addEventListener('click', () => {
 });
 $('#editItemButton').addEventListener('click', () => { $('#taskDialog').close(); openItemDialog($('#dialogUid').value); });
 $('#itemForm').addEventListener('submit', e => { e.preventDefault(); saveItem(); });
-$('#introNext').addEventListener('click', () => (introAt === INTRO.length - 1 ? endIntro() : showIntro(introAt + 1)));
+$('#introNext').addEventListener('click', () => (introAt === tour.length - 1 ? endIntro() : showIntro(introAt + 1)));
 $('#introBack').addEventListener('click', () => showIntro(Math.max(0, introAt - 1)));
 $('#introSkip').addEventListener('click', endIntro);
 $('#introDialog').addEventListener('close', endIntro);
-$('#replayIntro').addEventListener('click', () => showIntro(0));
+$('#replayIntro').addEventListener('click', () => startTour());
 $('#openFeedback').addEventListener('click', openFeedback);
 $('#feedbackForm').addEventListener('submit', e => { e.preventDefault(); sendFeedback(); });
 $('#feedbackSignIn').addEventListener('click', () => { $('#feedbackDialog').close(); $('#syncButton').click(); });
@@ -784,4 +958,4 @@ if ($('#syncButton').hidden) {
   $('#openSync').hidden = true;
   $('#syncSummary').textContent = 'Sync is not set up in this copy of Calendar Compass. Everything stays on this device.';
 }
-if (!prefs.introSeen) showIntro(0);
+if (!prefs.introSeen) startTour();

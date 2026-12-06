@@ -184,7 +184,7 @@ h1 em { font-style: italic; color: var(--brass-ink); }
 .plan-settings select { margin-left: 8px; padding: 6px 8px; font-family: var(--sans); font-size: 13px; text-transform: none; letter-spacing: 0; }
 .plan-settings select:hover, .filters input:hover, .filters select:hover, dialog input:hover, dialog select:hover, dialog textarea:hover { border-color: var(--ink); }
 .daily-plan h3 { margin: 0 0 4px; color: var(--muted); font-weight: 400; }
-.plan-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
+.plan-row { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
 .plan-dot, .course-row > span { width: 9px; height: 9px; border-radius: 50%; background: var(--course); }
 .plan-row strong, .plan-row small, .course-row strong, .course-row small { display: block; }
 .plan-row strong, .course-row strong { font-weight: 600; }
@@ -200,7 +200,7 @@ h1 em { font-style: italic; color: var(--brass-ink); }
 .assignments-heading { align-items: center; }
 .filters { display: flex; gap: 8px; }
 .filters input, .filters select { padding: 9px 11px; font-size: 14px; }
-.assignment-row { display: grid; grid-template-columns: auto 1fr auto; gap: 15px; align-items: center; padding: 15px 4px; border-top: 1px solid var(--line-soft); transition: opacity .3s, background-color .3s; }
+.assignment-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 15px; align-items: center; padding: 15px 4px; border-top: 1px solid var(--line-soft); transition: opacity .3s, background-color .3s; }
 .assignment-row:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
 .check-button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1.5px solid var(--ink); border-radius: 50%; background: transparent; color: transparent; font-size: 14px; line-height: 1; transition: background-color .15s, border-color .15s, transform .12s; }
 .check-button:hover:not(:disabled) { background: color-mix(in srgb, var(--good) 18%, transparent); border-color: var(--good); }
@@ -395,10 +395,12 @@ label.text-button { display: inline-block; cursor: pointer; }
   transition: transform .75s cubic-bezier(.3, 1.45, .5, 1), opacity .5s;
 }
 .repair .c-needle { transform-origin: 100px 100px; transform: rotate(calc((1 - var(--f)) * 152deg)); transition: transform 1.2s cubic-bezier(.3, 1.7, .4, 1); }
-@keyframes shine { 0% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.16); } }
+@keyframes shine { 0% { opacity: .95; transform: scale(1); stroke-width: 4; } 100% { opacity: 0; transform: scale(1.85); stroke-width: .5; } }
 @keyframes mended { 0% { transform: scale(1); } 45% { transform: scale(1.06); } 100% { transform: scale(1); } }
 .repair.mended { animation: mended .7s .5s cubic-bezier(.3, 1.5, .5, 1) both; }
-.repair.mended .c-shine { animation: shine 1.1s .6s ease-out both; }
+/* Three rings of light, one after another, once the needle has settled. */
+.repair .c-shine { stroke: color-mix(in srgb, var(--brass) 55%, #fff); filter: drop-shadow(0 0 5px var(--brass)); pointer-events: none; }
+.repair.mended .c-shine { animation: shine 1.5s calc(.9s + var(--ring) * .32s) cubic-bezier(.2, .6, .3, 1) both; }
 
 .week-band { display: grid; grid-template-columns: 132px 1fr; align-items: center; gap: 26px; margin-bottom: 20px; padding: 20px 26px; background: var(--surface); border: 1px solid var(--ink); border-radius: var(--radius); }
 .week-band h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -.01em; }
@@ -414,6 +416,50 @@ label.text-button { display: inline-block; cursor: pointer; }
 .heading-mark { display: flex; align-items: center; gap: 14px; }
 .heading-mark .eyebrow { margin-bottom: 4px; }
 .empty-state .mini-compass { display: block; width: 54px; height: 54px; margin: 0 auto 12px; }
+
+/* Pins, the focus bar, finished work and week headings */
+.pin-button { position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); transition: color .15s, background-color .15s, transform .12s; }
+.pin-button::after { content: ""; position: absolute; inset: -6px; }
+.pin-button svg, .chip svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.pin-button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.pin-button:active { transform: scale(.88); }
+.pin-button[aria-pressed="true"] { color: var(--brass-ink); }
+.pin-button[aria-pressed="true"] path:first-child, .chip.picks[aria-pressed="true"] path:first-child { fill: var(--brass); }
+.task-actions { align-items: center; }
+.focus-bar { margin-bottom: 20px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chips .eyebrow { margin: 0 4px 0 0; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 14px; transition: border-color .15s, background-color .15s, color .15s; }
+.chip:hover { border-color: var(--ink); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.chip.quiet:not([aria-pressed="true"]) { color: var(--muted); }
+.chip svg { width: 15px; height: 15px; }
+.chip small { font: 11px var(--mono); opacity: .8; }
+.focus-line { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.focus-line strong { color: var(--ink); font-weight: 600; }
+.finished-week { margin-top: 28px; }
+.finished-week .plan-note { margin: 8px 0 2px; }
+.finished-week .plan-row strong { text-decoration: line-through; text-decoration-color: var(--muted); }
+.secondary-button.small { padding: 7px 12px; font-size: 13px; }
+button.course-row { width: 100%; grid-template-columns: auto 1fr auto; border: 0; border-top: 1px solid var(--line-soft); background: none; color: inherit; text-align: left; transition: background-color .15s; }
+button.course-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+button.course-row:first-child { padding-top: 14px; }
+.row-go { color: var(--muted); font-style: normal; transition: transform .15s; }
+button.course-row:hover .row-go { color: var(--ink); transform: translateX(3px); }
+.week-heading, .finished-group summary { display: flex; justify-content: space-between; gap: 12px; margin: 28px 0 0; padding: 0 4px 8px; border-bottom: 1px solid var(--ink); font: 400 11px var(--mono); letter-spacing: .09em; text-transform: uppercase; }
+.week-heading:first-child { margin-top: 0; }
+.week-heading span, .finished-group summary span { color: var(--muted); }
+.week-heading.late { color: var(--accent); border-bottom-color: var(--accent); }
+.week-heading + .assignment-row { border-top: 0; }
+.finished-group summary { cursor: pointer; list-style-position: inside; display: list-item; }
+.finished-group summary span { float: right; }
+.finished-group .list-note { border-top: 0; padding: 12px 4px 4px; }
+.help-link { display: inline-block; margin-top: 12px; color: var(--muted); font-size: 13.5px; font-weight: 500; }
+.help-link:hover { color: var(--ink); }
+/* The tour sits at the bottom with a light veil, so the page it describes stays visible. */
+#introDialog { margin-bottom: 28px; }
+#introDialog::backdrop { background: color-mix(in srgb, #0b0f14 28%, transparent); }
+.intro-dots i { flex: 1; max-width: 22px; width: auto; }
 
 /* Phones */
 @media (max-width: 780px) {
@@ -447,8 +493,13 @@ label.text-button { display: inline-block; cursor: pointer; }
   .panel-heading { flex-wrap: wrap; }
   .assignments-heading { align-items: stretch; flex-direction: column; }
   .filters { display: grid; grid-template-columns: 1fr auto; }
-  .assignment-row { grid-template-columns: auto 1fr; row-gap: 4px; }
-  .assignment-due { grid-column: 2; text-align: left; }
+  .assignment-row { grid-template-columns: auto 1fr auto; row-gap: 4px; }
+  .assignment-due { grid-column: 2 / -1; text-align: left; }
+  .filters { grid-template-columns: 1fr 1fr; }
+  .filters input { grid-column: 1 / -1; }
+  .filters select { min-width: 0; }
+  #introDialog { margin-bottom: calc(92px + env(safe-area-inset-bottom)); }
+  .week-heading { flex-wrap: wrap; }
   .next-move h3 { font-size: 23px; }
   .week-band { grid-template-columns: 96px 1fr; gap: 16px; padding: 16px 18px; }
   .week-band h2 { font-size: 23px; }
