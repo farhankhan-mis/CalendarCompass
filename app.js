@@ -6,6 +6,7 @@ import {
   weekProgress, isComplete as metaComplete, isOverdue as taskOverdue
 } from './planner.js';
 import { parseQuickAdd, repeatWords } from './quickadd.js';
+import { listImports, mergeLifeImport, readCalendarFile, readCsv, readLines, setImportDeleted } from './life-import.js';
 import { miniCompass, repairCompass, setRepair } from './compass.js';
 import { initSync } from './sync-ui.js';
 import { courseTime, estimateAccuracy, finished, onTimeRate, streak, weeklyCompletions } from './insights.js';
@@ -13,9 +14,9 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
-const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items'], insights: ['home'], settings: ['home'] };
+const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items', 'import'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
 const OLD_LINKS = { today: 'canvas', assignments: 'canvas/assignments', calendars: 'canvas/calendars' };
 const NAMES = { overview: 'Overview', canvas: 'Canvas Compass', life: 'Life Compass', insights: 'Insights', settings: 'Settings' };
@@ -187,6 +188,7 @@ function currentRoute() {
 function showView({ view, page }) {
   for (const el of document.querySelectorAll('[data-view]')) el.hidden = el.dataset.view !== view;
   for (const el of document.querySelectorAll(`[data-view="${view}"] [data-sub]`)) el.hidden = el.dataset.sub !== page;
+  $('#quickForm').hidden = page === 'import';
   const mark = (el, on) => (on ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current'));
   for (const tab of document.querySelectorAll('[data-tab]')) mark(tab, tab.dataset.tab === view);
   for (const tab of document.querySelectorAll('[data-subtab]')) mark(tab, tab.dataset.subtab === `${view}/${page}`);
@@ -234,6 +236,7 @@ function render() {
   renderList('canvas');
   renderList('life');
   renderCalendars();
+  renderImports();
   renderInsights();
   $('#listNames').innerHTML = [...new Set(state.tasks.filter(task => task.section === 'life').map(task => task.course))].sort()
     .map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
@@ -933,6 +936,102 @@ function quickAdd() {
   $('#quickInput').focus();
 }
 
+// --- Bringing calendars and lists into Life Compass ----------------------------------------
+let pendingImport = null; // what was read and is waiting for a yes: { kind, label, list, items, past, unread, once }
+let lifeImports = [];
+const lifeListNames = () => listLists(state.tasks, state.meta).map(list => list.name);
+const IMPORT_ROWS = 60;
+function showImport(found) {
+  pendingImport = found;
+  renderImportPreview();
+  if (!found) return;
+  const box = $('#importPreview');
+  box.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
+  box.focus({ preventScroll: true });
+}
+async function readLifeFile(file) {
+  const name = file.name || 'that file', kind = name.split('.').pop().toLowerCase();
+  if (kind === 'zip') return toast('That is a .zip. Open it first, then choose the .ics file inside it.', '', 9000);
+  if (file.size > 5000000) return toast('That file is too large to read here.', '', 6000);
+  const text = await file.text();
+  if (kind === 'ics' || text.slice(0, 2000).toUpperCase().includes('BEGIN:VCALENDAR')) {
+    const read = readCalendarFile(text);
+    const list = read.name || 'Personal';
+    showImport({ kind: 'calendar', label: name, ...read, list: lifeListNames().find(known => known.toLowerCase() === list.toLowerCase()) || list });
+  } else {
+    const read = kind === 'csv' ? readCsv(text, new Date(), lifeListNames()) : readLines(text, new Date(), lifeListNames());
+    showImport({ kind: 'list', label: name, past: 0, once: 0, ...read, list: listGroup.life || 'Personal' });
+  }
+}
+function readPaste() {
+  const text = $('#pasteInput').value;
+  if (!text.trim()) { $('#pasteInput').focus(); return toast('Paste or type a list first, one item per line.'); }
+  showImport({ kind: 'paste', label: 'your pasted list', past: 0, once: 0, ...readLines(text, new Date(), lifeListNames()), list: listGroup.life || 'Personal' });
+}
+function importRow(item) {
+  const timed = item.due && !(item.due.getHours() === 23 && item.due.getMinutes() === 59);
+  const parts = quickParts({ ...item, hasTime: timed, list: item.list || '', minutes: item.minutes || null });
+  const clashes = item.ends ? findClashes(state.tasks.filter(other => shown(other.section)), state.meta, { uid: item.uid || 'new', section: 'life', due: item.due.toISOString(), ends: item.ends.toISOString(), repeat: item.repeat }, { ahead: true }) : [];
+  return `<div class="import-row"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(parts.join(' · '))}</small>${clashes.length ? `<small class="late">Overlaps ${escapeHtml(clashText(clashes))}</small>` : ''}${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}</div>`;
+}
+function renderImportPreview() {
+  const found = pendingImport;
+  $('#importPreview').hidden = !found;
+  if (!found) return;
+  const count = found.items.length;
+  $('#importTitle').textContent = count ? `Found ${plural(count, 'item')} in ${found.label}` : `Nothing to add from ${found.label}`;
+  const notes = [];
+  if (count) notes.push('Nothing has been added yet. Check the list, then choose Add.');
+  if (found.past) notes.push(`${found.past} ${found.past === 1 ? 'entry' : 'entries'} already over ${found.past === 1 ? 'was' : 'were'} left out.`);
+  if (found.unread) notes.push(`${found.unread} ${found.unread === 1 ? 'entry' : 'entries'} could not be read.`);
+  if (found.once) notes.push(`${found.once} ${found.once === 1 ? 'repeats' : 'repeat'} in a way this app cannot follow and ${found.once === 1 ? 'comes' : 'come'} in once.`);
+  if (!count && !notes.length) notes.push(found.kind === 'calendar' ? 'No dated entries were found. Make sure it is a calendar (.ics) file.' : 'No items were found.');
+  $('#importSummary').textContent = notes.join(' ');
+  $('#importListWrap').hidden = !count;
+  $('#importListWrap').firstChild.textContent = found.kind === 'calendar' ? 'Put them in the list' : 'Put items with no #List of their own in';
+  $('#importListName').value = found.list;
+  $('#importRows').innerHTML = found.items.slice(0, IMPORT_ROWS).map(importRow).join('') + (count > IMPORT_ROWS ? `<p class="view-copy plan-note">And ${count - IMPORT_ROWS} more.</p>` : '');
+  $('#importAdd').hidden = !count;
+  $('#importAdd').textContent = `Add ${plural(count, 'item')}`;
+  $('#importCancel').textContent = count ? 'Cancel' : 'Close';
+}
+function addImport() {
+  const found = pendingImport;
+  if (!found?.items.length) return;
+  const typed = $('#importListName').value.replace(/ +/g, ' ').trim();
+  const list = lifeListNames().find(known => known.toLowerCase() === typed.toLowerCase()) || (typed ? typed[0].toUpperCase() + typed.slice(1) : '');
+  const result = mergeLifeImport(state.tasks, state.meta, found.items, list, () => `life-${crypto.randomUUID()}`);
+  state.tasks = result.tasks;
+  saveState();
+  if (found.kind === 'paste') $('#pasteInput').value = '';
+  pendingImport = null;
+  renderImportPreview();
+  render();
+  const parts = [];
+  if (result.added) parts.push(`Added ${plural(result.added, 'item')}.`);
+  if (result.updated) parts.push(`Updated ${result.updated}.`);
+  if (result.skipped) parts.push(result.added || result.updated ? `${result.skipped} already here.` : 'Already up to date: nothing new was found.');
+  toast(parts.join(' '), '', 6000);
+}
+function renderImports() {
+  lifeImports = listImports(state.tasks);
+  $('#importList').innerHTML = lifeImports.length ? lifeImports.map((batch, index) => {
+    const when = new Date(batch.addedAt).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const count = batch.removed ? `${plural(batch.total, 'item')} · removed` : batch.active === batch.total ? plural(batch.total, 'item') : `${batch.active} of ${plural(batch.total, 'item')} on your lists`;
+    return `<article class="calendar-row ${batch.removed ? 'removed' : ''}">
+        <div><strong>${escapeHtml(batch.titles.slice(0, 3).join(', '))}${batch.titles.length > 3 ? ` and ${batch.titles.length - 3} more` : ''}</strong><small>${count} · in ${escapeHtml(batch.lists.join(', '))}</small><small>Brought in ${when}</small></div>
+        <button class="secondary-button ${batch.removed ? '' : 'danger'}" type="button" data-import="${index}">${batch.removed ? 'Restore' : 'Remove'}</button>
+      </article>`;
+  }).join('') : '<div class="empty-state"><strong>Nothing brought in yet.</strong><p>Choose a file or paste a list above.</p></div>';
+}
+function toggleImport(batch) {
+  const removing = !batch.removed;
+  const changed = setImportDeleted(state.tasks, batch.id, removing);
+  saveState();
+  render();
+  toast(removing ? `Removed ${plural(changed, 'item')}. Restore them here whenever you like.` : `Restored ${plural(changed, 'item')}.`);
+}
+
 // --- Managing Life lists -------------------------------------------------------------------
 let listsMode = null; // { name, action: 'rename' | 'delete' }: the list being changed
 function renderLists() {
@@ -1069,6 +1168,7 @@ const TOUR = [
   { at: 'canvas/assignments', needs: 'canvas', help: ['canvas'], title: 'Canvas: every assignment', text: 'Assignments sit under headings: Overdue, Due this week, then each week after. Tick the circle when something is done. The pencil beside an assignment changes its date, how long it will take, how long it took, and its notes. The three dots hold everything else, such as removing it. The class chooser and the search box narrow the list.' },
   { at: 'life', needs: 'life', help: ['life'], title: 'Life: add anything', text: 'Type it into Quick add in plain words, such as “pay rent friday 5pm every month #Bills”. The line underneath shows what was understood before you add it. Prefer a form? Choose “Add item”. Life Compass has its own compass and plan, and the buttons under the compass are your lists.' },
   { at: 'life', needs: 'life', help: ['life'], title: 'Life: events at a set time', text: 'Some things happen at a set time: an appointment, a class, a shift. Give one a time range, such as “dentist tuesday 3pm-4pm”, or tick “It happens at a set time” in the form. An event stays on its day, uses up that day’s time in your plan, and the app warns you when two overlap.' },
+  { at: 'life/import', needs: 'life', help: ['life'], title: 'Life: bring things in', text: 'Already keep a calendar somewhere else? The Import page reads a calendar file from Apple, Google or Outlook, or a list you paste, and shows what it found before adding anything. It is a one-time copy, read on this device. Each thing you bring in is listed there, so you can remove it again.' },
   { at: 'life/items', needs: 'life', help: ['life'], title: 'Life: your items', text: 'Everything you have added, under the same week headings. Items without a date wait here under “No date” and are not put into the weekly plan. The pencil beside an item changes its name, list, date and how long it will take. The three dots can move, duplicate or remove it. Something that repeats comes back on its next date when you tick it off. “Manage lists” renames, merges or deletes a list.' },
   { at: 'overview', help: ['overview', 'canvas', 'life'], title: 'Ticked the wrong thing?', text: 'Choose Undo on the message that appears. If the message has gone, every plan has a “Finished this week” list with a Put back button. Older finished work is on the Assignments or Items page, under Finished: tap its green tick.' },
   { at: 'insights', help: ['insights'], title: 'Insights: how it is going', text: 'See what you finished each week, how often you were on time, and where your hours go. When you tick something off, the app asks how long it took. You can also set or correct that later with the pencil. Either way, future plans adjust to how long things really take you.' },
@@ -1260,6 +1360,18 @@ $('#itemEvent').addEventListener('change', () => { eventFields(); if ($('#itemEv
 for (const id of ['itemDate', 'itemTime', 'itemEnd', 'itemRepeat']) $(`#${id}`).addEventListener('input', clearClash);
 $('#quickInput').addEventListener('input', quickPreview);
 $('#quickForm').addEventListener('submit', e => { e.preventDefault(); quickAdd(); });
+$('#lifeFileInput').addEventListener('change', e => {
+  if (e.target.files[0]) readLifeFile(e.target.files[0]);
+  e.target.value = '';
+});
+$('#pasteRead').addEventListener('click', readPaste);
+$('#importAdd').addEventListener('click', addImport);
+$('#importCancel').addEventListener('click', () => showImport(null));
+$('#importListName').addEventListener('input', e => { if (pendingImport) pendingImport.list = e.target.value; });
+$('#importList').addEventListener('click', e => {
+  const button = e.target.closest('[data-import]');
+  if (button) toggleImport(lifeImports[Number(button.dataset.import)]);
+});
 $('#manageLists').addEventListener('click', () => { listsMode = null; renderLists(); $('#listsDialog').showModal(); });
 $('#listsBody').addEventListener('click', listsClick);
 $('#listsBody').addEventListener('submit', e => { e.preventDefault(); moveList(e.target.dataset.list, e.target.querySelector('input').value); });

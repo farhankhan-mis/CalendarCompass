@@ -101,6 +101,7 @@ export function parseQuickAdd(text, now = new Date(), lists = []) {
     || take(`${LEAD}next\\s+month`, () => { date = new Date(today.getFullYear(), today.getMonth() + 1, today.getDate()); })
     || take(`(?:on|by|due|this)\\s+(${DAY_WORD})`, match => { date = coming(dayIndex(match[1])); })
     || take(`(${FULL_DAY})`, match => { date = coming(dayIndex(match[1])); })
+    || take(`${LEAD}(\\d{4})-(\\d{1,2})-(\\d{1,2})`, match => calendarDay(Number(match[2]) - 1, Number(match[3]), Number(match[1])))
     || take(`${LEAD}(${MONTH_WORD})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?`, match => monthDay(match[1], match[2], match[3]))
     || take(`${LEAD}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH_WORD})\\.?(?:,?\\s+(\\d{4}))?`, match => monthDay(match[2], match[1], match[3]))
     || take(`${LEAD}(\\d{1,2})/(\\d{1,2})(?:/(\\d{2}|\\d{4}))?`, match => {

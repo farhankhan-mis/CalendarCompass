@@ -559,3 +559,23 @@ button.course-row:hover .row-go { color: var(--ink); transform: translateX(3px);
 .date-note.clash { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .event-row .plan-dot { border-radius: 2px; }
 .quick-preview .late, .assignment-main .late { color: var(--accent); }
+
+/* Import page */
+.import-steps { margin-top: 12px; font-size: 14px; color: var(--muted); }
+.import-steps summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+.import-steps ul { margin: 10px 0 0; padding-left: 20px; line-height: 1.55; }
+.import-steps li + li { margin-top: 6px; }
+.paste-box { display: block; width: 100%; margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-family: var(--sans); font-size: 16px; line-height: 1.5; }
+.paste-box:focus { outline: 0; border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
+.import-preview { border-color: var(--ink); }
+.import-preview:focus { outline: 0; }
+.import-list { display: block; max-width: 340px; margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
+.import-list input { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 16px; color: var(--ink); }
+.import-row { padding: 11px 0; border-top: 1px solid var(--line-soft); }
+.import-row strong, .import-row small { display: block; overflow-wrap: anywhere; }
+.import-row strong { font-weight: 600; }
+.import-row small { margin-top: 2px; color: var(--muted); font-size: 13px; }
+.import-row small.late { color: var(--accent); }
+#importRows { max-height: 420px; margin-top: 10px; overflow-y: auto; border-bottom: 1px solid var(--line-soft); }
+.import-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.import-preview { scroll-margin-top: 84px; }

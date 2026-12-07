@@ -157,6 +157,7 @@
       <nav class="subtabs" aria-label="Life Compass">
         <a href="#life" data-subtab="life/plan">Plan</a>
         <a href="#life/items" data-subtab="life/items">Items</a>
+        <a href="#life/import" data-subtab="life/import">Import</a>
       </nav>
       <form id="quickForm" class="quick-add" autocomplete="off" novalidate>
         <label for="quickInput">Quick add</label>
@@ -199,6 +200,42 @@
         </div>
         <div id="lifeList" class="assignment-list"></div>
       </section>
+      <div data-sub="import" hidden>
+        <section class="panel add-calendar">
+          <div>
+            <h2>Bring in a calendar or a list</h2>
+            <p class="view-copy">Choose a calendar file (<strong>.ics</strong>) saved from Apple, Google or Outlook, or a list saved as <strong>.txt</strong> or <strong>.csv</strong>. The file is read on this device and you see what was found before anything is added. It is a one-time copy: later changes in the other app do not follow.</p>
+            <details class="import-steps">
+              <summary>How to get a calendar file</summary>
+              <ul>
+                <li><strong>Google Calendar</strong> (on a computer): the gear, Settings, Import &amp; export, Export. It downloads a .zip; open the .zip and choose the .ics file inside for the calendar you want.</li>
+                <li><strong>Apple Calendar</strong> (on a Mac): click the calendar in the sidebar, then File, Export, Export. The iPhone has no export, so use a Mac or paste a list below.</li>
+                <li><strong>Outlook</strong> on the web: Settings, Calendar, Shared calendars, Publish a calendar, then open the ICS link to download it. Classic Outlook for Windows: File, Open &amp; Export, Import/Export, Export to a file, Comma Separated Values, Calendar.</li>
+                <li><strong>TimeTree</strong> and other apps with no export: paste a list below.</li>
+              </ul>
+            </details>
+          </div>
+          <label class="primary-button" for="lifeFileInput">Choose a file</label>
+          <input id="lifeFileInput" type="file" hidden accept=".ics,.csv,.txt,text/calendar,text/csv,text/plain">
+        </section>
+        <section class="panel">
+          <h2>Or paste a list</h2>
+          <p class="view-copy"><label for="pasteInput">One item per line, read the same way as Quick add: a day, a time or time range, “every week”, #List and 30m are all understood.</label></p>
+          <textarea id="pasteInput" class="paste-box" rows="6" maxlength="20000" placeholder="Pay rent Dec 15 #Bills&#10;Dentist tuesday 3pm-4pm&#10;Call grandma every sunday"></textarea>
+          <button id="pasteRead" class="secondary-button" type="button">Show what was found</button>
+        </section>
+        <section id="importPreview" class="panel import-preview" tabindex="-1" hidden>
+          <h2 id="importTitle"></h2>
+          <p id="importSummary" class="view-copy"></p>
+          <label id="importListWrap" class="import-list">Put them in the list<input id="importListName" type="text" maxlength="60" list="listNames" autocomplete="off"></label>
+          <div id="importRows"></div>
+          <div class="import-actions"><button id="importAdd" class="primary-button" type="button"></button><button id="importCancel" class="secondary-button" type="button">Cancel</button></div>
+        </section>
+        <section class="panel">
+          <div class="panel-heading"><div><h2>What you have brought in</h2><p class="view-copy">Brought in the wrong thing? Remove it and everything it added leaves your lists. You can bring it back at any time.</p></div></div>
+          <div id="importList"></div>
+        </section>
+      </div>
     </div>
 
     <div data-view="insights" hidden>

@@ -40,6 +40,8 @@ runs the parser, planner, and sync tests.
 - `supabase/006_sections_and_feedback.sql`: the Canvas/Life section of each item, and the feedback table
 - `insights.js`: the numbers behind the Insights tab
 - `reminders.js`: builds the calendar file of deadline alerts
+- `quickadd.js`: reads a typed line into a Life item
+- `life-import.js`: reads calendar files, pasted lists and .txt/.csv files into Life items
 - `password-check.js`: rules for new passwords, including the leaked-password check
 - `privacy.html`: plain-language privacy page linked from the sync dialog
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable, offline-capable PWA
@@ -151,6 +153,7 @@ Each plan opens with a compass that starts the week in pieces. Every item ticked
 - **Repeating items:** a Life item can repeat every day, week, two weeks, month or year. Ticking it off adds the next occurrence on its next date; putting it back takes that one away. The rhythm syncs once `supabase/009_repeats.sql` has been run; the items themselves sync either way.
 - **Manage lists:** rename a Life list, merge it into another, or delete it and move or remove its items. Starter lists are offered while Life Compass is empty.
 - **Events:** a Life item with a start and an end (`dentist tuesday 3pm-4pm`, or the "It happens at a set time" box in the form). An event stays on its day in the plan and uses up that day's time, so work is fitted around it. Saving one that overlaps another event shows a warning first, and repeating events are followed forward, so a one-off appointment is checked against a weekly class weeks ahead. The end time syncs once `supabase/010_events.sql` has been run; until then other devices show the event as a task due at its start.
+- **Import (Life):** the Import page reads a calendar file (.ics) from Apple, Google or Outlook, a pasted list, or a .txt or .csv file, and shows what it found before adding anything. Timed entries become events, all-day entries become dated items, and simple repeats carry over; unusual repeats come in once and entries already over are left out. Everything is read on the device (`life-import.js`). It is a one-time copy, not a live link. Adding the same calendar file again updates items instead of duplicating them, and each import can be removed or restored as a whole.
 - **Week headings:** the Assignments and Items pages group work under Overdue, Due this week, one heading per later week, No date, and Finished. Tapping a class or list on a plan opens that page showing only it.
 - **Finishing the week:** ticking the last item glides the page to the compass, the last piece snaps in, and three rings of light spread out from it.
 
@@ -202,7 +205,8 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
    - 0.8.3: edit any task (date, time needed, time taken, notes) with a pencil and a three-dots menu; changed dates survive re-import
    - 0.9.0: Life basics: quick add in plain words, repeating items, list management, starter lists
    - 1.0.0: events at a set time, clash warnings, time ranges in quick add, events in the week plan and the calendar file
-9. Next: plain-words adding, repeats and starter lists (0.9); events and clash warnings (1.0); importing other calendars and pasted lists (1.1); public-ready polish (1.2)
+   - 1.1.0: Import page for Life: calendar files from Apple, Google and Outlook, pasted lists, .txt and .csv
+9. Next: public-ready polish (1.2)
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 
 Canvas calendar feeds may not include full instructions or submission status. A future Claude integration can summarize assignment details that the student deliberately provides, without exposing the private calendar URL.
