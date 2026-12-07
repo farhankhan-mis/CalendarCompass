@@ -8,14 +8,14 @@ import {
 import { parseQuickAdd, repeatWords } from './quickadd.js';
 import { listImports, mergeLifeImport, readCalendarFile, readCsv, readLines, setImportDeleted } from './life-import.js';
 import { GUIDES } from './guide.js';
-import { miniCompass, repairCompass, setRepair } from './compass.js';
+import { chartBackdrop, crackOpacity, miniCompass, movingPiece, pieceProgress, pieceSpot, repairCompass, setRepair } from './compass.js';
 import { initSync } from './sync-ui.js';
 import { courseTime, estimateAccuracy, finished, onTimeRate, streak, weeklyCompletions } from './insights.js';
 import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '1.1.2';
+const APP_VERSION = '1.1.3';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items', 'import'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -75,6 +75,8 @@ function applyTheme() {
   else document.documentElement.dataset.theme = prefs.theme;
 }
 const calm = () => reducedMotion.matches || !prefs.effects;
+/** Lets the stylesheet stop its own movement (the chart behind the pages, the loose needle) when effects are off. */
+function applyEffects() { document.documentElement.classList.toggle('calm', !prefs.effects); }
 
 const shown = section => (section === 'canvas' ? prefs.showCanvas : prefs.showLife);
 function activeTasks() { return state.tasks.filter(task => !task.deleted && shown(task.section)); }
@@ -201,6 +203,9 @@ function route() {
   const key = `${next.view}/${next.page}`;
   document.title = next.view === 'overview' ? 'Calendar Compass' : `${NAMES[next.view]} · Calendar Compass`;
   if (key === lastRoute) return;
+  // The page being opened settles into place, a part at a time.
+  for (const el of document.querySelectorAll('.enter')) el.classList.remove('enter');
+  if (lastRoute && !calm()) (document.querySelector(`[data-view="${next.view}"] [data-sub="${next.page}"]`) || document.querySelector(`[data-view="${next.view}"]`)).classList.add('enter');
   // Tell keyboard and screen-reader users the page changed by moving focus to its heading.
   if (lastRoute) {
     scrollTo(0, 0);
@@ -278,12 +283,59 @@ function mendCompass(root, scope, week) {
   setRepair(svg, from);
   const finishing = fraction === 1 && week.total > 0;
   const play = () => requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (!svg.isConnected) return;
-    setRepair(svg, fraction);
-    if (finishing) svg.classList.add('mended');
+    if (svg.isConnected) hitCompass(svg, from, fraction);
   }));
   // The last piece is worth watching: bring the compass into view first, then finish it.
   if (finishing) glideTo(root.querySelector('.week-band'), play); else play();
+}
+const SPARKS = ['#ffd978', '#fff3c4', '#d9ac52', '#ffffff', '#f0a13c'];
+/**
+ * Moves a drawn compass from one point of its repair to another, with the full show when it
+ * is being mended: a jolt, sparks where the piece moved, a ring of light, and the needle kicked
+ * round. A piece that lands flashes, a crack that closes glows, and the last piece sets it all off.
+ */
+function hitCompass(svg, from, to) {
+  const landed = [...svg.querySelectorAll('[data-piece]')].filter(el => pieceProgress(from, Number(el.dataset.piece)) < 1 && pieceProgress(to, Number(el.dataset.piece)) === 1);
+  const sealed = [...svg.querySelectorAll('[data-crack]')].filter(el => crackOpacity(from, Number(el.dataset.crack)) > 0 && crackOpacity(to, Number(el.dataset.crack)) === 0);
+  setRepair(svg, to);
+  if (to <= from || calm()) return;
+  for (const el of landed) el.classList.add('seated');
+  for (const el of sealed) el.classList.add('sealing');
+  svg.classList.remove('hit');
+  void svg.getBoundingClientRect(); // so the jolt plays again on a second tick straight after the first
+  svg.classList.add('hit');
+  const box = svg.getBoundingClientRect(), spot = pieceSpot(movingPiece(to));
+  burst(box.left + box.width * spot.x, box.top + box.height * spot.y, landed.length ? 16 : 9, SPARKS, Math.max(.45, box.width / 240));
+  setTimeout(() => {
+    svg.classList.remove('hit');
+    for (const el of [...landed, ...sealed]) el.classList.remove('seated', 'sealing');
+  }, 1300);
+  if (to === 1) {
+    svg.classList.add('mended');
+    setTimeout(() => { if (svg.isConnected) { const now = svg.getBoundingClientRect(); burst(now.left + now.width / 2, now.top + now.height / 2, 34, undefined, 1.7); } }, 1500);
+  }
+}
+/**
+ * When something is ticked and no compass is in view, a small one appears in the corner
+ * for a moment and takes the hit there, so the repair is never out of sight.
+ */
+function popCompass(from, to) {
+  if (calm() || to <= from) return;
+  const real = [...document.querySelectorAll('.week-band .repair')].find(el => !el.closest('[hidden]'));
+  const box = real?.getBoundingClientRect();
+  if (box && box.bottom > 70 && box.top < innerHeight - 50) return;
+  if (real && to === 1) return; // the page glides to its own compass for the finish
+  document.querySelector('.compass-pop')?.remove();
+  const pop = document.createElement('div');
+  pop.className = 'compass-pop';
+  pop.setAttribute('aria-hidden', 'true');
+  pop.innerHTML = repairCompass(from);
+  document.body.append(pop);
+  const svg = pop.firstElementChild;
+  setTimeout(() => { if (svg.isConnected) hitCompass(svg, from, to); }, 280);
+  const stay = to === 1 ? 4200 : 2100;
+  setTimeout(() => pop.classList.add('leaving'), stay);
+  setTimeout(() => pop.remove(), stay + 400);
 }
 /** Scrolls smoothly until `el` is in view, then calls `then` once the page has stopped moving. */
 function glideTo(el, then) {
@@ -597,7 +649,7 @@ function toggleCalendar(calendar) {
 }
 
 // A small spray of confetti from a point on screen.
-function burst(x, y, count = 12) {
+function burst(x, y, count = 12, colors = COLORS, spread = 1) {
   if (calm()) return;
   const box = document.createElement('div');
   box.className = 'burst';
@@ -605,11 +657,11 @@ function burst(x, y, count = 12) {
   for (let n = 0; n < count; n++) {
     const piece = document.createElement('i');
     const angle = (n / count) * Math.PI * 2 + Math.random() * 0.6;
-    const reach = 34 + Math.random() * 46;
+    const reach = (34 + Math.random() * 46) * spread;
     piece.style.setProperty('--dx', `${Math.cos(angle) * reach}px`);
     piece.style.setProperty('--dy', `${Math.sin(angle) * reach - 14}px`);
     piece.style.setProperty('--spin', `${Math.round(Math.random() * 360 - 180)}deg`);
-    piece.style.setProperty('--c', COLORS[n % COLORS.length]);
+    piece.style.setProperty('--c', colors[n % colors.length]);
     piece.style.setProperty('--r', n % 2 ? '50%' : '1px');
     piece.style.setProperty('--t', `${520 + Math.round(Math.random() * 260)}ms`);
     box.append(piece);
@@ -637,6 +689,7 @@ function toast(text, undoUid = '', stay = 0) {
 let renderTimer;
 function toggleComplete(uid, source) {
   const done = !metaComplete(state.meta, uid);
+  const weekBefore = weekProgress(activeTasks(), state.meta);
   updateMeta(state.meta, uid, { completed: done });
   // Something that repeats comes round again; taking the tick back takes that copy away.
   let again = null;
@@ -658,14 +711,18 @@ function toggleComplete(uid, source) {
     const week = weekProgress(activeTasks(), state.meta);
     const left = week.total - week.done;
     const spot = (row?.querySelector('.check-button') || source)?.getBoundingClientRect();
-    if (spot) burst(spot.left + spot.width / 2, spot.top + spot.height / 2, left ? 12 : 22);
+    if (spot) burst(spot.left + spot.width / 2, spot.top + spot.height / 2, left ? 18 : 28, undefined, left ? 1.25 : 1.6);
+    if (week.total && weekBefore.total) popCompass(weekBefore.done / weekBefore.total, week.done / week.total);
     if (!left && !calm()) {
       setTimeout(() => burst(innerWidth * 0.3, innerHeight * 0.35, 22), 160);
       setTimeout(() => burst(innerWidth * 0.7, innerHeight * 0.3, 22), 320);
     }
-    if (!calm()) navigator.vibrate?.(left ? 12 : [12, 60, 24]);
+    if (!calm()) navigator.vibrate?.(left ? [18, 40, 10] : [24, 60, 24, 60, 50]);
     toast(again ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} It comes round again ${longDay(again.due)}.` : left ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} ${left} to go this week.` : 'Everything due this week is done. Enjoy the quiet.', uid);
-    if (prefs.askTime && !isEvent(state.tasks.find(task => task.uid === uid))) askTime(uid);
+    // On the week's last tick the question waits, so it does not sit over the compass being mended.
+    if (prefs.askTime && !isEvent(state.tasks.find(task => task.uid === uid))) {
+      if (left || calm()) askTime(uid); else setTimeout(() => { if (metaComplete(state.meta, uid)) askTime(uid); }, 3400);
+    }
   } else {
     hideTimeCard();
     toast('Back on your list.');
@@ -1276,6 +1333,14 @@ async function sendFeedback() {
 
 // --- Wiring -----------------------------------------------------------------------
 applyTheme();
+applyEffects();
+{
+  const chart = document.createElement('div');
+  chart.className = 'chart-bg';
+  chart.setAttribute('aria-hidden', 'true');
+  chart.innerHTML = chartBackdrop();
+  document.body.prepend(chart);
+}
 const now = new Date();
 $('#todayLabel').textContent = now.toLocaleDateString([], { weekday: 'long' });
 $('#todayDate').textContent = now.toLocaleDateString([], { month: 'short', day: 'numeric' });
@@ -1296,7 +1361,7 @@ $('#defaultTime').addEventListener('change', e => {
   prefs.minutes = planMinutes = Number(e.target.value); savePrefs(); render();
 });
 $('#themeSelect').addEventListener('change', e => { prefs.theme = e.target.value; savePrefs(); applyTheme(); });
-$('#effectsToggle').addEventListener('change', e => { prefs.effects = e.target.checked; savePrefs(); });
+$('#effectsToggle').addEventListener('change', e => { prefs.effects = e.target.checked; savePrefs(); applyEffects(); });
 $('#askTimeToggle').addEventListener('change', e => { prefs.askTime = e.target.checked; savePrefs(); });
 $('#leadSelect').addEventListener('change', e => { prefs.lead = e.target.value; savePrefs(); });
 $('#openOnSelect').addEventListener('change', e => { prefs.openOn = e.target.value; savePrefs(); });

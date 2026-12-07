@@ -143,6 +143,8 @@ Until that file is run, sync keeps working for schoolwork, and items added in Li
 
 Each plan opens with a compass that starts the week in pieces. Every item ticked off puts a piece back, clockwise from north, so the repaired share always equals the share of the week's work that is finished. The week runs Monday to Sunday; unfinished items from earlier weeks carry in, and items without a date are left out. The drawing is plain SVG from `compass.js`, the count is always written beside it, and the movement is skipped when the device asks for reduced motion or celebrations are switched off in Settings.
 
+Each tick is shown as a hit on the compass: a jolt, sparks where the piece moved, a ring of light and a kicked needle. If no compass is in view, a small one appears in the corner for a moment. A slow chart (a turning compass rose and drifting depth lines) sits behind every page. All movement stops when Effects is switched off in Settings or the device asks for reduced motion.
+
 ## Focus, picks and putting things back
 
 - **Focus bar:** under the compass on every plan. On Canvas the buttons are classes, on Life they are lists, on the Overview the two sections. Choose one or more, switch on "My picks only", or both. This narrows the next move and the schedule; the compass still counts everything due this week.
@@ -210,6 +212,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
    - 1.1.0: Import page for Life: calendar files from Apple, Google and Outlook, pasted lists, .txt and .csv
    - 1.1.1: "Already have a calendar?" guide for new users; the home-screen name is now Calendar Compass
    - 1.1.2: the message after a tick counts what is left this week, matching the compass
+   - 1.1.3: a more broken starting compass, a visible hit on every tick, a corner compass when the real one is out of view, a bigger week finish, and a slow-moving chart background
 9. Next: public-ready polish (1.2)
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 
