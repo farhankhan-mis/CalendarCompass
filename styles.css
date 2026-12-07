@@ -829,3 +829,32 @@ button.course-row:hover .row-go { color: var(--ink); transform: translateX(3px);
 .enter-zoom > :nth-child(n + 3) { animation-delay: .24s; }
 .enter-zoom .view-title em { animation: title-glow .8s .25s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .tab-zoom, .tab-zoom-icon { display: none; } }
+
+/* --- Laptop: the same tidy grid as the phone. Rounded cards, a pill switch for page tabs, separate number tiles. --- */
+@media (min-width: 721px) {
+  :root { --radius: 12px; --card: 20px; --gap: 18px; }
+  .subtabs { width: fit-content; max-width: 100%; gap: 2px; margin: 0 0 var(--gap); padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+  .subtabs a { margin: 0; padding: 9px 20px; border: 0; border-radius: 999px; }
+  .subtabs a[aria-current="page"] { background: var(--ink); color: var(--on-ink); }
+  .panel, .week-band, .quick-add, .import-panel, .next-move, .overload, .section-card, .start-card, .date-card { border-radius: var(--card); }
+  .week-band, .quick-add, .summary-grid, .focus-bar, .import-panel { margin-bottom: var(--gap); }
+  .summary-grid { gap: 14px; background: none; border: 0; }
+  .summary-card, .summary-card:first-child { border: 1px solid var(--line); border-radius: var(--card); background: var(--surface); }
+  .cal-grid { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+}
+/* --- Laptop: the main tabs leave the top bar and float at the bottom as bobbing bubbles, as on the phone --- */
+@keyframes tab-float { 0% { transform: translateY(1px) rotate(-.6deg); } 100% { transform: translateY(-6px) rotate(.6deg); } }
+@media (min-width: 781px) {
+  .shell { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+  .tabs { position: fixed; z-index: 30; left: 0; right: 0; bottom: 20px; justify-content: center; gap: 12px; pointer-events: none; }
+  .tabs a { pointer-events: auto; padding: 12px 20px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--surface) 86%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 10px 26px rgb(0 0 0 / .32); animation: tab-float 3.4s ease-in-out infinite alternate; transition: color .15s, background-color .2s, border-color .2s, scale .15s; }
+  .tabs a:nth-child(2) { animation-delay: -.7s; animation-duration: 3.9s; }
+  .tabs a:nth-child(3) { animation-delay: -1.5s; animation-duration: 3.1s; }
+  .tabs a:nth-child(4) { animation-delay: -2.2s; animation-duration: 4.2s; }
+  .tabs a:nth-child(5) { animation-delay: -1.1s; animation-duration: 3.6s; }
+  .tabs a:hover { border-color: var(--brass); background: var(--surface); scale: 1.06; }
+  .tabs a[aria-current="page"] { border-color: var(--brass); background: var(--ink); box-shadow: 0 10px 26px rgb(0 0 0 / .4), 0 0 0 3px color-mix(in srgb, var(--brass) 30%, transparent); }
+  .tabs a:active { scale: .92; }
+  .calm .tabs a { animation: none; }
+}
+@media (min-width: 781px) { .toast { bottom: calc(96px + env(safe-area-inset-bottom)); } }

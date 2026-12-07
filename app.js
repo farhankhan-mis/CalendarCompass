@@ -16,7 +16,7 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home', 'calendar'], canvas: ['plan', 'calendar', 'assignments', 'calendars'], life: ['plan', 'calendar', 'items', 'import'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
