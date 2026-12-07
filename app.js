@@ -1,13 +1,14 @@
 import { parseIcs } from './ics-parser.js';
 import {
   DAY_MS, addItem, addNextOccurrence, applyFocus, buildWeekPlan, changeDue, daysUntil, dropNextOccurrence, eventMinutes, findClashes, isEvent, editItem, effortOf, finishedThisWeek, groupByWeek, hasDate,
-  isPastDue, isPinned, learnFactors, listCalendars, listLists, mergeImport, migrateState, picksProgress, rankByPriority, safeUrl,
+  isPastDue, isPinned, learnFactors, dayKey, monthGrid, listCalendars, listLists, mergeImport, migrateState, picksProgress, rankByPriority, safeUrl,
   removeList, renameList, repeatKind, setCalendarDeleted, setDeleted, updateMeta,
   weekProgress, isComplete as metaComplete, isOverdue as taskOverdue
 } from './planner.js';
 import { parseQuickAdd, repeatWords } from './quickadd.js';
 import { listImports, mergeLifeImport, readCalendarFile, readCsv, readLines, setImportDeleted } from './life-import.js';
 import { GUIDES } from './guide.js';
+import { BACKUP_LIMIT, backupName, buildBackup, readBackup, restoreBackup } from './backup.js';
 import { chartBackdrop, crackOpacity, miniCompass, movingPiece, pieceProgress, pieceSpot, repairCompass, setRepair } from './compass.js';
 import { initSync } from './sync-ui.js';
 import { courseTime, estimateAccuracy, finished, onTimeRate, streak, weeklyCompletions } from './insights.js';
@@ -15,9 +16,9 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '1.1.3';
+const APP_VERSION = '1.3.0';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
-const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items', 'import'], insights: ['home'], settings: ['home'] };
+const ROUTES = { overview: ['home', 'calendar'], canvas: ['plan', 'calendar', 'assignments', 'calendars'], life: ['plan', 'calendar', 'items', 'import'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
 const OLD_LINKS = { today: 'canvas', assignments: 'canvas/assignments', calendars: 'canvas/calendars' };
 const NAMES = { overview: 'Overview', canvas: 'Canvas Compass', life: 'Life Compass', insights: 'Insights', settings: 'Settings' };
@@ -40,10 +41,14 @@ function saveState() { persist(); sync.localChanged(); }
 function persist() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    storageWarned = false;
   } catch {
     $('#privacyStatus').textContent = 'Not saved · browser storage is full or blocked';
+    // Said once, plainly, with the way out. The status line stays until a save works again.
+    if (!storageWarned) { storageWarned = true; setTimeout(() => toast('Your last change could not be saved: this browser’s storage is full or blocked. In Settings, choose “Download a backup” so nothing is lost, then free some space or leave private browsing.', '', 14000)); }
   }
 }
+let storageWarned = false;
 
 // Preferences stay on this device; they are not part of sync.
 function loadPrefs() {
@@ -204,8 +209,16 @@ function route() {
   document.title = next.view === 'overview' ? 'Calendar Compass' : `${NAMES[next.view]} · Calendar Compass`;
   if (key === lastRoute) return;
   // The page being opened settles into place, a part at a time.
-  for (const el of document.querySelectorAll('.enter')) el.classList.remove('enter');
-  if (lastRoute && !calm()) (document.querySelector(`[data-view="${next.view}"] [data-sub="${next.page}"]`) || document.querySelector(`[data-view="${next.view}"]`)).classList.add('enter');
+  for (const el of document.querySelectorAll('.enter, .enter-left, .enter-right')) el.classList.remove('enter', 'enter-left', 'enter-right');
+  if (lastRoute && !calm()) {
+    const viewEl = document.querySelector(`[data-view="${next.view}"]`), before = lastRoute.split('/')[0], order = Object.keys(ROUTES);
+    if (before !== next.view) {
+      // Another main tab: the page swings in from the side that tab sits on, behind a sweep of light.
+      const side = order.indexOf(next.view) > order.indexOf(before) ? 'right' : 'left';
+      viewEl.classList.add(`enter-${side}`);
+      tabSweep(side);
+    } else (viewEl.querySelector(`[data-sub="${next.page}"]`) || viewEl).classList.add('enter');
+  }
   // Tell keyboard and screen-reader users the page changed by moving focus to its heading.
   if (lastRoute) {
     scrollTo(0, 0);
@@ -213,6 +226,17 @@ function route() {
     if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
   }
   lastRoute = key;
+}
+/** A band of light across the screen and a turn of the chart's rose, for a change of main tab. */
+function tabSweep(side) {
+  document.querySelector('.tab-sweep')?.remove();
+  const sweep = document.createElement('div');
+  sweep.className = `tab-sweep ${side}`;
+  sweep.setAttribute('aria-hidden', 'true');
+  document.body.append(sweep);
+  setTimeout(() => sweep.remove(), 800);
+  const rose = document.querySelector('.chart-rose-wrap');
+  if (rose) { rose.classList.remove('kick-left', 'kick-right'); void rose.offsetWidth; rose.classList.add(`kick-${side}`); }
 }
 /** Hides the tabs, cards and choices of a section that is switched off. */
 function applySections() {
@@ -243,6 +267,7 @@ function render() {
   renderList('life');
   renderCalendars();
   renderImports();
+  for (const scope of Object.keys(CAL_IDS)) renderCalendar(scope);
   renderInsights();
   $('#listNames').innerHTML = [...new Set(state.tasks.filter(task => task.section === 'life').map(task => task.course))].sort()
     .map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
@@ -525,13 +550,27 @@ function groupsHtml(tasks, scope) {
   return `<div class="panel-heading"><div><p class="eyebrow">Tap one to see everything in it</p><h2>${scope === 'canvas' ? 'Courses' : 'Lists'}</h2></div></div><div class="course-list">${rows}</div>`;
 }
 
+const rowWhen = task => task.deleted ? 'Removed' : isComplete(task) ? 'Done' : formatDue(task);
+/** One task as a row: tick circle, name, pin, pencil, three dots and its date. Used by the list pages and the calendar. */
+const taskRow = task => `
+    <article class="assignment-row ${isComplete(task) || task.deleted ? 'done' : ''}">
+      <button class="check-button" data-complete="${escapeHtml(task.uid)}" ${task.deleted ? 'disabled' : ''} aria-label="${isComplete(task) ? 'Reopen' : 'Complete'} ${escapeHtml(task.title)}">${isComplete(task) ? '✓' : ''}</button>
+      <div class="assignment-main" data-edit="${escapeHtml(task.uid)}" role="button" tabindex="0">
+        <div class="course-label"><i style="--course:${courseColor(task.course)}"></i>${escapeHtml(task.course)}</div>
+        <strong>${escapeHtml(task.title)}</strong>
+        <small>${isEvent(task) ? `Event · ${hours(eventMinutes(task))}` : `${effort(task)} min`}${clashNote(task) ? ` · <span class="late">${escapeHtml(clashNote(task))}</span>` : ''}${isComplete(task) && state.meta[task.uid]?.actual ? ` · took ${state.meta[task.uid].actual} min` : ''}${state.meta[task.uid]?.notes ? ' · Notes added' : ''}${repeatKind(task) ? ` · Repeats ${repeatWords(repeatKind(task))}` : ''}${task.canvasDue && !task.deleted ? ` · <span class="changed">Date changed · Canvas says ${shortDay(task.canvasDue)}</span>` : ''}</small>
+      </div>
+      <div class="row-tools">${task.deleted ? '' : pinHtml(task) + editHtml(task)}${moreHtml(task)}</div>
+      <div class="assignment-due ${!task.deleted && isOverdue(task) ? 'late' : ''}">${rowWhen(task)}</div>
+    </article>`;
+
 function renderList(section) {
   const word = WORDS[section];
   const mine = state.tasks.filter(task => task.section === section);
   const list = $(`#${section}List`);
   if (!mine.length) {
     list.innerHTML = section === 'canvas'
-      ? '<div class="empty-state"><strong>Nothing here yet.</strong><p>Add your Canvas file on the <a href="#canvas/calendars">Calendars</a> page.</p></div>'
+      ? '<div class="empty-state"><strong>Nothing here yet.</strong><p>Add your Canvas file on the <a href="#canvas/calendars">Files</a> page.</p></div>'
       : '<div class="empty-state"><strong>Nothing here yet.</strong><p>Use “Add item” above to start your first list.</p></div>';
     return;
   }
@@ -555,18 +594,7 @@ function renderList(section) {
     : filter === 'open' && finishedCount && !query
       ? `<p class="list-note"><button type="button" class="link-button" data-show="completed" data-show-in="${section}">Show ${plural(finishedCount, `completed ${word}`)}</button></p>`
       : '';
-  const when = task => task.deleted ? 'Removed' : isComplete(task) ? 'Done' : formatDue(task);
-  const row = task => `
-    <article class="assignment-row ${isComplete(task) || task.deleted ? 'done' : ''}">
-      <button class="check-button" data-complete="${escapeHtml(task.uid)}" ${task.deleted ? 'disabled' : ''} aria-label="${isComplete(task) ? 'Reopen' : 'Complete'} ${escapeHtml(task.title)}">${isComplete(task) ? '✓' : ''}</button>
-      <div class="assignment-main" data-edit="${escapeHtml(task.uid)}" role="button" tabindex="0">
-        <div class="course-label"><i style="--course:${courseColor(task.course)}"></i>${escapeHtml(task.course)}</div>
-        <strong>${escapeHtml(task.title)}</strong>
-        <small>${isEvent(task) ? `Event · ${hours(eventMinutes(task))}` : `${effort(task)} min`}${clashNote(task) ? ` · <span class="late">${escapeHtml(clashNote(task))}</span>` : ''}${isComplete(task) && state.meta[task.uid]?.actual ? ` · took ${state.meta[task.uid].actual} min` : ''}${state.meta[task.uid]?.notes ? ' · Notes added' : ''}${repeatKind(task) ? ` · Repeats ${repeatWords(repeatKind(task))}` : ''}${task.canvasDue && !task.deleted ? ` · <span class="changed">Date changed · Canvas says ${shortDay(task.canvasDue)}</span>` : ''}</small>
-      </div>
-      <div class="row-tools">${task.deleted ? '' : pinHtml(task) + editHtml(task)}${moreHtml(task)}</div>
-      <div class="assignment-due ${!task.deleted && isOverdue(task) ? 'late' : ''}">${when(task)}</div>
-    </article>`;
+  const row = taskRow;
   // Removed and Completed are plain lists. Everything else sits under week headings,
   // Monday to Sunday, matching the week the compass counts.
   const heading = group => {
@@ -619,9 +647,10 @@ function renderCalendars() {
 
 // --- Actions ----------------------------------------------------------------------
 async function importFile(file) {
+  if (file.size > 10000000) { toast('That file is too large to be a Canvas calendar. Download the .ics file from Canvas again and choose that one.', '', 9000); return; }
   const text = await file.text();
   const parsed = parseIcs(text);
-  if (!parsed.length) { alert('No dated events were found in that file. Make sure it is a Canvas .ics calendar export.'); return; }
+  if (!parsed.length) { toast('No dated entries were found in that file. Choose the .ics file downloaded from Canvas. The steps are under Canvas, Files, “Show me the steps”.', '', 11000); return; }
   const result = mergeImport(state.tasks, parsed);
   state.tasks = result.tasks;
   saveState();
@@ -630,7 +659,7 @@ async function importFile(file) {
   if (result.added) parts.push(`Added ${plural(result.added, 'assignment')}.`);
   if (result.updated) parts.push(`Updated ${result.updated}.`);
   if (!result.added && !result.updated) parts.push('Already up to date.');
-  if (result.stillRemoved) parts.push(`${result.stillRemoved} stay removed; restore them on the Calendars page.`);
+  if (result.stillRemoved) parts.push(`${result.stillRemoved} stay removed; restore them on the Files page.`);
   if (result.moved.length) {
     const first = result.moved[0];
     parts.push(`${result.moved.length === 1 ? 'A date you changed has moved in Canvas' : `${result.moved.length} dates you changed have moved in Canvas`}: ${first.title} is now due ${longWhen(first.due)}${result.moved.length > 1 ? ', and more' : ''}.`);
@@ -705,6 +734,8 @@ function toggleComplete(uid, source) {
     row.classList.add('just-done');
     const check = row.querySelector('.check-button');
     if (check) check.textContent = '✓';
+    // The calendar's own squares cross it out at the same moment.
+    for (const mark of document.querySelectorAll('[data-cal-uid]')) if (mark.dataset.calUid === uid) { mark.classList.add('done', 'just-crossed'); mark.classList.remove('late'); }
   }
   if (done) {
     // What is left this week, counted the way the compass counts it (work carried over included).
@@ -825,7 +856,7 @@ function openItemDialog(uid = '', focus = '', preset = {}) {
   closeMenu();
   const canvas = task?.section === 'canvas';
   const entry = task ? state.meta[task.uid] : null;
-  const when = task && hasDate(task) ? whenFields(task.due, !canvas) : { date: '', time: '' };
+  const when = task && hasDate(task) ? whenFields(task.due, !canvas) : { date: preset.date || '', time: '' };
   $('#itemUid').value = task ? task.uid : '';
   $('#itemEyebrow').textContent = canvas ? task.course : 'Life Compass';
   $('#itemTitle').textContent = canvas ? task.title : task ? 'Change this item' : 'Add an item';
@@ -996,12 +1027,80 @@ function quickAdd() {
   $('#quickInput').focus();
 }
 
+// --- Calendar pages: the month at a glance, one for each section ---------------------------------
+const CAL_IDS = { all: 'calAll', canvas: 'calCanvas', life: 'calLife' };
+const calAt = {}; // per scope: the month showing and the day picked
+function calState(scope) {
+  if (!calAt[scope]) { const now = new Date(); calAt[scope] = { year: now.getFullYear(), month: now.getMonth(), day: dayKey(now), turn: '' }; }
+  return calAt[scope];
+}
+function renderCalendar(scope) {
+  const root = $(`#${CAL_IDS[scope]}`);
+  const at = calState(scope);
+  const days = monthGrid(scoped(scope), state.meta, at.year, at.month).weeks.flat();
+  const late = item => !item.done && !item.ghost && isOverdue(item.task);
+  const marks = item => `${item.done ? 'done' : ''} ${item.ghost ? 'ghost' : ''} ${late(item) ? 'late' : ''}`;
+  const cell = day => {
+    const done = day.items.filter(item => item.done).length;
+    const said = `${day.date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}: ${day.items.length ? `${plural(day.items.length, 'thing')}, ${done} done` : 'nothing'}`;
+    return `<button type="button" class="cal-day ${day.inMonth ? '' : 'out'} ${day.today ? 'today' : ''} ${day.key === at.day ? 'picked' : ''}" data-cal-day="${day.key}" aria-pressed="${day.key === at.day}" aria-label="${escapeHtml(said)}">
+      <span class="cal-num">${day.date.getDate()}</span>
+      <span class="cal-items">${day.items.slice(0, 3).map(item => `<span class="cal-item ${marks(item)}" ${item.ghost ? '' : `data-cal-uid="${escapeHtml(item.task.uid)}"`} style="--course:${courseColor(item.task.course)}">${item.done ? '✓ ' : ''}${escapeHtml(item.task.title)}</span>`).join('')}${day.items.length > 3 ? `<span class="cal-more">+${day.items.length - 3} more</span>` : ''}</span>
+      <span class="cal-dots">${day.items.slice(0, 4).map(item => `<i class="${marks(item)}" ${item.ghost ? '' : `data-cal-uid="${escapeHtml(item.task.uid)}"`} style="--course:${courseColor(item.task.course)}"></i>`).join('')}${day.items.length > 4 ? '<b>+</b>' : ''}</span>
+    </button>`;
+  };
+  const picked = days.find(day => day.key === at.day);
+  const clock = item => (item.ends ? rangeText(item.when, item.ends) : new Date(item.when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  const ghostRow = item => `<article class="assignment-row ghost-row"><span class="ghost-mark" aria-hidden="true">↻</span>
+      <div class="assignment-main"><div class="course-label"><i style="--course:${courseColor(item.task.course)}"></i>${escapeHtml(item.task.course)}</div><strong>${escapeHtml(item.task.title)}</strong><small>Comes round again on this day (${repeatWords(repeatKind(item.task))}). It can be ticked once the one before it is done.</small></div>
+      <div class="assignment-due">${item.ends || new Date(item.when).getHours() !== 23 ? clock(item) : ''}</div></article>`;
+  const canAdd = scope !== 'canvas' && shown('life');
+  const detail = !picked ? '<p class="view-copy">Tap a day to see what is on it.</p>'
+    : `<h3 class="week-heading">${picked.date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}<span>${picked.items.length ? plural(picked.items.length, 'thing') : 'Nothing on this day'}</span></h3>
+      ${picked.items.map(item => (item.ghost ? ghostRow(item) : taskRow(item.task))).join('')}
+      ${canAdd ? `<p class="cal-add"><button class="secondary-button" type="button" data-cal-add="${picked.key}">Add something on this day</button></p>` : ''}`;
+  root.innerHTML = `<div class="cal-head">
+      <h2>${new Date(at.year, at.month, 1).toLocaleDateString([], { month: 'long', year: 'numeric' })}</h2>
+      <div class="cal-nav"><button type="button" data-cal-move="-1" aria-label="Previous month">‹</button><button type="button" data-cal-today>Today</button><button type="button" data-cal-move="1" aria-label="Next month">›</button></div>
+    </div>
+    <div class="cal-names" aria-hidden="true">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(name => `<span>${name}</span>`).join('')}</div>
+    <div class="cal-grid ${calm() ? '' : at.turn}">${days.map(cell).join('')}</div>
+    <div class="cal-detail" aria-live="polite">${detail}</div>`;
+  at.turn = '';
+}
+/** A click inside a calendar: another month, back to today, a day, or adding to a day. */
+function calendarClick(e) {
+  const root = e.target.closest('[data-cal]');
+  if (!root) return false;
+  const scope = root.dataset.cal, at = calState(scope);
+  const move = e.target.closest('[data-cal-move]'), day = e.target.closest('[data-cal-day]'), add = e.target.closest('[data-cal-add]');
+  if (move) {
+    const to = new Date(at.year, at.month + Number(move.dataset.calMove), 1);
+    Object.assign(at, { year: to.getFullYear(), month: to.getMonth(), turn: Number(move.dataset.calMove) > 0 ? 'turn-next' : 'turn-prev' });
+  } else if (e.target.closest('[data-cal-today]')) {
+    const now = new Date();
+    Object.assign(at, { year: now.getFullYear(), month: now.getMonth(), day: dayKey(now), turn: 'turn-today' });
+  } else if (day) {
+    // A greyed day from the month before or after turns the page to that month.
+    const [year, month] = day.dataset.calDay.split('-').map(Number);
+    if (year !== at.year || month - 1 !== at.month) at.turn = year * 12 + month - 1 > at.year * 12 + at.month ? 'turn-next' : 'turn-prev';
+    Object.assign(at, { year, month: month - 1, day: day.dataset.calDay });
+  } else if (add) { openItemDialog('', '', { date: add.dataset.calAdd }); return true; }
+  else return false;
+  renderCalendar(scope);
+  const again = move ? `[data-cal-move="${move.dataset.calMove}"]` : day ? `[data-cal-day="${day.dataset.calDay}"]` : '[data-cal-today]';
+  root.querySelector(again)?.focus({ preventScroll: true });
+  return true;
+}
+
 // --- Bringing calendars and lists into Life Compass ----------------------------------------
 let pendingImport = null; // what was read and is waiting for a yes: { kind, label, list, items, past, unread, once }
 let lifeImports = [];
 const lifeListNames = () => listLists(state.tasks, state.meta).map(list => list.name);
 const IMPORT_ROWS = 60;
+const IMPORT_LIMIT = 500; // most that one import brings in, so a huge file cannot fill the device in one go
 function showImport(found) {
+  if (found && found.items.length > IMPORT_LIMIT) found = { ...found, over: found.items.length - IMPORT_LIMIT, items: found.items.slice(0, IMPORT_LIMIT) };
   pendingImport = found;
   renderImportPreview();
   if (!found) return;
@@ -1045,6 +1144,7 @@ function renderImportPreview() {
   if (found.past) notes.push(`${found.past} ${found.past === 1 ? 'entry' : 'entries'} already over ${found.past === 1 ? 'was' : 'were'} left out.`);
   if (found.unread) notes.push(`${found.unread} ${found.unread === 1 ? 'entry' : 'entries'} could not be read.`);
   if (found.once) notes.push(`${found.once} ${found.once === 1 ? 'repeats' : 'repeat'} in a way this app cannot follow and ${found.once === 1 ? 'comes' : 'come'} in once.`);
+  if (found.over) notes.push(`That is a lot at once: the first ${IMPORT_LIMIT} are here, and ${found.over} more were left out. Add these, then bring in the rest in a second go.`);
   if (!count && !notes.length) notes.push(found.kind === 'calendar' ? 'No dated entries were found. Make sure it is a calendar (.ics) file.' : 'No items were found.');
   $('#importSummary').textContent = notes.join(' ');
   $('#importListWrap').hidden = !count;
@@ -1223,13 +1323,14 @@ const TOUR = [
   { at: 'overview', help: ['overview'], title: 'Overview: the weekly compass', text: 'Every Monday the compass starts in pieces. Each thing you tick off that is due this week puts a piece back, and when everything is done the compass is whole. The count beside it always says exactly where you stand. Anything left over from last week carries in.' },
   { at: 'overview', help: ['overview'], title: 'Overview: what to do next', text: '“Your next move” is the most pressing thing across everything you have on. Under it, your week is laid out day by day, fitted to the time you say you have. If the week will not fit, a warning names what is at risk.' },
   { at: 'overview', help: ['overview'], title: 'Overview: focus on part of it', text: 'The buttons under the compass narrow the plan: show only one section, or switch on “My picks only”. To pick something, tap the pin beside it. Narrowing changes what the plan shows, never the compass. That still needs everything due this week.' },
-  { at: 'canvas/calendars', needs: 'canvas', help: ['canvas'], title: 'Canvas: bring in your schoolwork', text: 'In Canvas, open Calendar, choose Calendar Feed, and download the .ics file. Then choose that file here, under Canvas, Calendars. Add it again whenever new work is posted; nothing is duplicated. Added the wrong file? Remove it on this same page.' },
+  { at: 'canvas/calendars', needs: 'canvas', help: ['canvas'], title: 'Canvas: bring in your schoolwork', text: 'In Canvas, open Calendar, choose Calendar Feed, and download the .ics file. Then choose that file here, under Canvas, Files. Add it again whenever new work is posted; nothing is duplicated. Added the wrong file? Remove it on this same page.' },
   { at: 'canvas', needs: 'canvas', help: ['canvas'], title: 'Canvas: plan by class', text: 'The Plan page works like the Overview, for schoolwork only. The buttons under the compass are your classes: tap one or more to plan just those. Under Courses, tap a class to open everything it has set.' },
   { at: 'canvas/assignments', needs: 'canvas', help: ['canvas'], title: 'Canvas: every assignment', text: 'Assignments sit under headings: Overdue, Due this week, then each week after. Tick the circle when something is done. The pencil beside an assignment changes its date, how long it will take, how long it took, and its notes. The three dots hold everything else, such as removing it. The class chooser and the search box narrow the list.' },
   { at: 'life', needs: 'life', help: ['life'], title: 'Life: add anything', text: 'Type it into Quick add in plain words, such as “pay rent friday 5pm every month #Bills”. The line underneath shows what was understood before you add it. Prefer a form? Choose “Add item”. Life Compass has its own compass and plan, and the buttons under the compass are your lists.' },
   { at: 'life', needs: 'life', help: ['life'], title: 'Life: events at a set time', text: 'Some things happen at a set time: an appointment, a class, a shift. Give one a time range, such as “dentist tuesday 3pm-4pm”, or tick “It happens at a set time” in the form. An event stays on its day, uses up that day’s time in your plan, and the app warns you when two overlap.' },
   { at: 'life/import', needs: 'life', help: ['life'], title: 'Life: bring things in', text: 'Already keep a calendar somewhere else? The Import page reads a calendar file from Apple, Google or Outlook, or a list you paste, and shows what it found before adding anything. It is a one-time copy, read on this device. Each thing you bring in is listed there, so you can remove it again.' },
   { at: 'life/items', needs: 'life', help: ['life'], title: 'Life: your items', text: 'Everything you have added, under the same week headings. Items without a date wait here under “No date” and are not put into the weekly plan. The pencil beside an item changes its name, list, date and how long it will take. The three dots can move, duplicate or remove it. Something that repeats comes back on its next date when you tick it off. “Manage lists” renames, merges or deletes a list.' },
+  { at: 'overview/calendar', help: ['overview', 'canvas', 'life'], title: 'The calendar', text: 'Overview, Canvas and Life each have a Calendar page: the month at a glance, with what is on each day. Tap a day to see its list underneath, and tick things off, pin them, edit them or open the three dots right there. Finished things stay on their day, crossed out. Something that repeats is shown faintly on the dates it will come round again.' },
   { at: 'overview', help: ['overview', 'canvas', 'life'], title: 'Ticked the wrong thing?', text: 'Choose Undo on the message that appears. If the message has gone, every plan has a “Finished this week” list with a Put back button. Older finished work is on the Assignments or Items page, under Finished: tap its green tick.' },
   { at: 'insights', help: ['insights'], title: 'Insights: how it is going', text: 'See what you finished each week, how often you were on time, and where your hours go. When you tick something off, the app asks how long it took. You can also set or correct that later with the pencil. Either way, future plans adjust to how long things really take you.' },
   { at: 'settings', help: ['settings'], title: 'Settings: sync and account', text: 'Choose “Sync devices” to make a free account and see the same lists on your phone and computer. Your password, two-step sign-in and signing out are all in there. Without an account, everything simply stays on this device.' },
@@ -1301,6 +1402,65 @@ function guideGo(which) {
   else setTimeout(() => { $('#pasteInput').scrollIntoView({ block: 'center' }); $('#pasteInput').focus(); }, 60);
 }
 
+// --- Backup and restore ------------------------------------------------------------------------
+function saveFile(file) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+}
+async function downloadBackup() {
+  const file = new File([buildBackup(state, APP_VERSION)], backupName(), { type: 'application/json' });
+  // Phones: the share sheet offers "Save to Files". Elsewhere: an ordinary download.
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Calendar Compass backup' }); return; }
+    catch (error) { if (error?.name === 'AbortError') return; }
+  }
+  saveFile(file);
+  toast(`Backup saved as ${file.name}. Keep it somewhere safe.`, '', 6000);
+}
+let pendingBackup = null;
+async function openBackup(file) {
+  if (file.size > BACKUP_LIMIT) return toast('That file is too large to be a backup from this app.', '', 7000);
+  try { pendingBackup = readBackup(await file.text()); }
+  catch (error) { return toast(error.message, '', 9000); }
+  const { counts, savedAt } = pendingBackup;
+  const total = counts.canvas + counts.life;
+  if (!total) { pendingBackup = null; return toast('That backup is empty, so there is nothing to restore.', '', 6000); }
+  const parts = [counts.canvas ? plural(counts.canvas, 'assignment') : '', counts.life ? plural(counts.life, 'Life item') : ''].filter(Boolean).join(' and ');
+  $('#backupSummary').textContent = `${savedAt ? `Saved ${new Date(savedAt).toLocaleString([], { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}. ` : ''}It holds ${parts}, ${counts.done} of them finished.`;
+  $('#backupSyncNote').hidden = !sync.signedIn();
+  $('#backupDialog').showModal();
+  $('#backupTitle').focus();
+}
+function applyBackup() {
+  if (!pendingBackup) return;
+  const result = restoreBackup(state, pendingBackup.state);
+  pendingBackup = null;
+  $('#backupDialog').close();
+  if (!result.restored) return toast('Nothing to restore: everything in that backup is already here.', '', 6000);
+  state.tasks = result.tasks;
+  state.meta = result.meta;
+  saveState();
+  render();
+  toast(`Restored ${plural(result.restored, 'thing')} from the backup.`, '', 6000);
+}
+
+// --- When something goes wrong that nobody planned for ------------------------------------------
+let lastAlarm = 0;
+function alarm(problem) {
+  // A dropped connection is ordinary and sync reports it itself; this is for the app's own faults.
+  if (!(problem instanceof Error) || /fetch|network|load failed|abort/i.test(`${problem.name} ${problem.message}`)) return;
+  if (Date.now() - lastAlarm < 30000) return;
+  lastAlarm = Date.now();
+  toast('Something went wrong just then. What you have saved is safe. If the page looks stuck, reload it, and please send feedback from Settings so it can be fixed.', '', 10000);
+}
+addEventListener('error', event => alarm(event.error));
+addEventListener('unhandledrejection', event => alarm(event.reason));
+
 // --- Feedback ---------------------------------------------------------------------
 function openFeedback() {
   const gate = !sync.available ? 'Feedback is sent through sync, which is not set up in this copy of the app.'
@@ -1338,8 +1498,17 @@ applyEffects();
   const chart = document.createElement('div');
   chart.className = 'chart-bg';
   chart.setAttribute('aria-hidden', 'true');
-  chart.innerHTML = chartBackdrop();
+  // Specks of brass dust rising slowly, each on its own path.
+  const motes = Array.from({ length: 18 }, (_, index) => `<i class="mote" style="left:${(index * 53 + 7) % 100}%;--size:${2 + (index % 4)}px;--time:${14 + (index * 7) % 15}s;--wait:${-((index * 5) % 23)}s;--sway:${(index % 2 ? 1 : -1) * (18 + (index * 11) % 40)}px"></i>`).join('');
+  chart.innerHTML = chartBackdrop() + motes;
   document.body.prepend(chart);
+  // The chart slips behind the page a little as it scrolls.
+  let ticking = false;
+  addEventListener('scroll', () => {
+    if (ticking || calm()) return;
+    ticking = true;
+    requestAnimationFrame(() => { chart.style.setProperty('--sy', String(Math.round(scrollY))); ticking = false; });
+  }, { passive: true });
 }
 const now = new Date();
 $('#todayLabel').textContent = now.toLocaleDateString([], { weekday: 'long' });
@@ -1417,6 +1586,7 @@ document.addEventListener('click', e => {
   if (back) { if (metaComplete(state.meta, back.dataset.putback)) toggleComplete(back.dataset.putback); return; }
   const group = e.target.closest('[data-open-group]');
   if (group) { openGroup(group.dataset.section, group.dataset.openGroup); return; }
+  if (calendarClick(e)) return;
   const guide = e.target.closest('[data-guide]');
   if (guide) { openGuide(guide.dataset.guide); return; }
   const guideStep = e.target.closest('[data-guide-go]');
@@ -1512,7 +1682,22 @@ $('#installButton').addEventListener('click', async () => {
   installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; $('#installButton').hidden = true;
 });
 window.addEventListener('hashchange', render);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
+if ('serviceWorker' in navigator) {
+  // A new version downloads in the background; say so, instead of leaving people on the old one.
+  const hadVersion = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadVersion) $('#updateBar').hidden = false; });
+  navigator.serviceWorker.register('./sw.js').then(registration => {
+    // An installed app can stay open for days: look for a new version whenever it comes back into view.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') registration.update().catch(() => {}); });
+  }).catch(() => {});
+}
+$('#updateNow').addEventListener('click', () => location.reload());
+$('#aboutVersion').textContent = APP_VERSION;
+$('#aboutFeedback').addEventListener('click', openFeedback);
+$('#backupSave').addEventListener('click', downloadBackup);
+$('#backupOpen').addEventListener('click', () => $('#backupFile').click());
+$('#backupFile').addEventListener('change', e => { if (e.target.files[0]) openBackup(e.target.files[0]); e.target.value = ''; });
+$('#backupRestore').addEventListener('click', applyBackup);
 quickPreview();
 render();
 const sync = initSync({ state, persist, render });

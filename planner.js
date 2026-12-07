@@ -626,3 +626,45 @@ export function weekProgress(tasks, meta, now = Date.now()) {
   }
   return { done, total, start, end };
 }
+
+const dayKeyOf = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+/** '2026-12-07' for a Date or anything a Date can be made from, in local time. */
+export const dayKey = value => dayKeyOf(new Date(value));
+
+/**
+ * One month laid out as weeks, Monday first, for the calendar pages. Returns
+ * { weeks: [[day × 7]] }, each day { key, date, inMonth, today, items }. An item is
+ * { task, when, ends, done, ghost }: `when` and `ends` are times in milliseconds (`ends` 0 for
+ * something that is not an event). Finished things stay on their day, marked done. Something
+ * that repeats is also shown on its coming dates as a `ghost`: not a saved item yet, only where
+ * it will land. Removed and undated things are left out.
+ */
+export function monthGrid(tasks, meta, year, month, now = Date.now()) {
+  const first = new Date(year, month, 1);
+  const lead = (first.getDay() + 6) % 7;
+  const count = Math.ceil((lead + new Date(year, month + 1, 0).getDate()) / 7) * 7;
+  const today = dayKeyOf(new Date(now));
+  const days = Array.from({ length: count }, (_, index) => {
+    const date = new Date(year, month, 1 - lead + index);
+    return { key: dayKeyOf(date), date, inMonth: date.getMonth() === first.getMonth(), today: dayKeyOf(date) === today, items: [] };
+  });
+  const byKey = new Map(days.map(day => [day.key, day]));
+  const from = +days[0].date, to = +new Date(year, month, 1 - lead + count);
+  for (const task of tasks) {
+    if (task.deleted || !hasDate(task)) continue;
+    const start = Date.parse(task.due), length = task.ends ? Date.parse(task.ends) - start : 0;
+    const done = isComplete(meta, task.uid);
+    byKey.get(dayKeyOf(new Date(start)))?.items.push({ task, when: start, ends: length ? start + length : 0, done, ghost: false });
+    if (!task.repeat || done) continue;
+    // The dates it will come round on, as far as this page shows.
+    let current = task;
+    for (let round = 0; round < 70; round++) {
+      const next = nextDue(current, Math.max(Date.parse(current.due), from - 1));
+      if (!next || +next >= to) break;
+      byKey.get(dayKeyOf(next))?.items.push({ task, when: +next, ends: length ? +next + length : 0, done: false, ghost: true });
+      current = { ...current, due: next.toISOString() };
+    }
+  }
+  for (const day of days) day.items.sort((a, b) => a.when - b.when || a.task.title.localeCompare(b.task.title));
+  return { weeks: Array.from({ length: count / 7 }, (_, week) => days.slice(week * 7, week * 7 + 7)) };
+}

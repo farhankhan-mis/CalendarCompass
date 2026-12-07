@@ -72,6 +72,11 @@
           <strong id="todayDate"></strong>
         </div>
       </section>
+      <nav class="subtabs" aria-label="Overview">
+        <a href="#overview" data-subtab="overview/home">Plan</a>
+        <a href="#overview/calendar" data-subtab="overview/calendar">Calendar</a>
+      </nav>
+      <div data-sub="home">
       <section id="welcome" class="start-grid" hidden>
         <article class="panel start-card" data-section-card="canvas">
           <p class="eyebrow">Canvas Compass</p>
@@ -88,6 +93,8 @@
         <p class="view-copy start-guide">Already keep a calendar somewhere else, such as Canvas, Google, Apple or Outlook? <button class="link-button" type="button" data-guide="">See how to bring it in</button></p>
       </section>
       <div id="planAll" class="plan-root"></div>
+      </div>
+      <div data-sub="calendar" hidden><section id="calAll" class="panel cal" data-cal="all"></section></div>
     </div>
 
     <div data-view="canvas" hidden>
@@ -98,8 +105,9 @@
       </header>
       <nav class="subtabs" aria-label="Canvas Compass">
         <a href="#canvas" data-subtab="canvas/plan">Plan</a>
+        <a href="#canvas/calendar" data-subtab="canvas/calendar">Calendar</a>
         <a href="#canvas/assignments" data-subtab="canvas/assignments">Assignments</a>
-        <a href="#canvas/calendars" data-subtab="canvas/calendars">Calendars</a>
+        <a href="#canvas/calendars" data-subtab="canvas/calendars">Files</a>
       </nav>
       <div data-sub="plan">
         <section id="importPanel" class="import-panel">
@@ -114,6 +122,7 @@
         </section>
         <div id="planCanvas" class="plan-root"></div>
       </div>
+      <div data-sub="calendar" hidden><section id="calCanvas" class="panel cal" data-cal="canvas"></section></div>
       <section class="panel" data-sub="assignments" hidden>
         <div class="panel-heading assignments-heading">
           <p class="view-copy">Tick the circle when something is done. Use the pencil to change a date, how long it will take, or notes. The three dots hold more options. Tap a pin to make it one of your picks.</p>
@@ -157,6 +166,7 @@
       </header>
       <nav class="subtabs" aria-label="Life Compass">
         <a href="#life" data-subtab="life/plan">Plan</a>
+        <a href="#life/calendar" data-subtab="life/calendar">Calendar</a>
         <a href="#life/items" data-subtab="life/items">Items</a>
         <a href="#life/import" data-subtab="life/import">Import</a>
       </nav>
@@ -184,6 +194,7 @@
         </section>
         <div id="planLife" class="plan-root"></div>
       </div>
+      <div data-sub="calendar" hidden><section id="calLife" class="panel cal" data-cal="life"></section></div>
       <section class="panel" data-sub="items" hidden>
         <div class="panel-heading assignments-heading">
           <p class="view-copy">Tick the circle when something is done. Use the pencil to change an item, its date, or how long it will take. The three dots hold more options. Tap a pin to make it one of your picks. <button id="manageLists" class="link-button" type="button">Manage lists</button></p>
@@ -343,13 +354,25 @@
         <section class="panel">
           <h2>Your data</h2>
           <p class="view-copy">Everything you add is kept on this device. <a href="privacy.html" target="_blank" rel="noopener">What is stored and who can see it</a></p>
+          <p class="view-copy">A backup is one file holding everything here, saved wherever you choose. Keep one if you do not use sync, and before erasing. Restoring brings back what the file holds and keeps anything you added since.</p>
+          <div class="button-row">
+            <button id="backupSave" class="secondary-button" type="button">Download a backup</button>
+            <button id="backupOpen" class="secondary-button" type="button">Restore from a backup</button>
+            <input id="backupFile" type="file" accept=".json,application/json" hidden>
+          </div>
           <button id="resetButton" class="secondary-button danger" type="button">Erase everything on this device</button>
+        </section>
+        <section class="panel">
+          <h2>About</h2>
+          <p class="view-copy"><strong>Calendar Compass <span id="aboutVersion"></span></strong>. A student project that puts schoolwork and everyday life into one plan. It is not made by, or connected to, Instructure (the makers of Canvas) or any school. It works offline, and what you add stays on this device unless you switch sync on.</p>
+          <p class="view-copy"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a> · <button id="aboutFeedback" class="link-button" type="button">Send feedback</button></p>
         </section>
       </div>
     </div>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="updateBar" class="update-bar" role="status" hidden><span>A new version of Calendar Compass is ready.</span> <button id="updateNow" type="button">Refresh</button></div>
   <div id="timeCard" class="time-card" role="group" aria-labelledby="timeCardTitle" hidden>
     <p id="timeCardTitle">How long did it take?</p>
     <div id="timeChoices" class="time-choices"></div>
@@ -424,6 +447,17 @@
 
   <div id="rowMenu" class="row-menu" role="menu" hidden></div>
 
+  <dialog id="backupDialog" aria-labelledby="backupTitle">
+    <div class="lists-box">
+      <button class="dialog-close" type="button" data-close aria-label="Close">×</button>
+      <p class="eyebrow">Your data</p>
+      <h2 id="backupTitle" tabindex="-1">Restore this backup?</h2>
+      <p id="backupSummary" class="sync-copy"></p>
+      <p class="sync-hint">Everything in the backup comes back as it was when it was saved, including things you have removed or changed since. Anything you added after the backup stays.</p>
+      <p id="backupSyncNote" class="sync-hint" hidden>You are signed in to sync, so what comes back will also appear on your other devices.</p>
+      <div class="button-row"><button id="backupRestore" class="primary-button" type="button">Restore</button><button class="secondary-button" type="button" data-close>Cancel</button></div>
+    </div>
+  </dialog>
   <dialog id="guideDialog" aria-labelledby="guideTitle">
     <div class="lists-box guide">
       <button class="dialog-close" type="button" data-close aria-label="Close">×</button>

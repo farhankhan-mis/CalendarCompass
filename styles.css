@@ -663,3 +663,94 @@ button.course-row:hover .row-go { color: var(--ink); transform: translateX(3px);
 @keyframes glow { 0% { background-color: color-mix(in srgb, var(--good) 40%, transparent); } 100% { background-color: transparent; } }
 .just-done .check-button { animation-duration: .5s; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* --- 1.2: the update notice --- */
+.update-bar { position: fixed; z-index: 55; left: 0; right: 0; top: 12px; margin: 0 auto; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 24px); padding: 10px 12px 10px 16px; border: 1px solid var(--ink); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 30px rgb(0 0 0 / .28); font-size: 14px; font-weight: 600; animation: settle .35s ease-out both; }
+.update-bar button { flex: none; padding: 6px 14px; border: 0; border-radius: var(--radius); background: var(--ink); color: var(--on-ink); font-weight: 700; }
+
+/* --- Calendar pages --- */
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.cal-head h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -.01em; }
+.cal-nav { display: flex; gap: 6px; }
+.cal-nav button { min-width: 42px; min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--ink); font-weight: 600; transition: transform .12s, border-color .15s; }
+.cal-nav button:hover { border-color: var(--ink); }
+.cal-nav button:active { transform: scale(.92); }
+.cal-names, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-names span { padding: 6px 8px; color: var(--muted); font: 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.cal-grid { border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.cal-day { display: flex; flex-direction: column; gap: 4px; min-height: 108px; padding: 6px; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink); text-align: left; overflow: hidden; transition: background-color .15s; }
+.cal-day.out { background: color-mix(in srgb, var(--line-soft) 55%, transparent); }
+.cal-day.out .cal-num { color: var(--muted); }
+.cal-day:hover { background: color-mix(in srgb, var(--brass) 12%, transparent); }
+.cal-day.picked { box-shadow: inset 0 0 0 2px var(--brass); background: color-mix(in srgb, var(--brass) 9%, transparent); }
+.cal-num { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; font: 600 13px var(--mono); }
+.cal-day.today .cal-num { background: var(--ink); color: var(--on-ink); }
+.cal-day.picked .cal-num { animation: bump .4s cubic-bezier(.3, 1.5, .5, 1); }
+.cal-items { display: flex; flex-direction: column; gap: 3px; min-width: 0; width: 100%; }
+.cal-item { display: block; padding: 2px 6px; border-left: 3px solid var(--course); border-radius: 2px; background: color-mix(in srgb, var(--course) 16%, transparent); font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-item.done { opacity: .6; text-decoration: line-through; }
+.cal-item.ghost { background: none; border-left-style: dashed; color: var(--muted); }
+.cal-item.late { color: var(--accent); font-weight: 600; }
+.cal-more { padding-left: 6px; color: var(--muted); font-size: 11px; }
+.cal-dots { display: none; }
+.cal-detail { margin-top: 22px; }
+.cal-add { margin: 16px 0 0; }
+.ghost-row { opacity: .75; }
+.ghost-mark { display: grid; place-items: center; width: 30px; height: 30px; border: 1px dashed var(--muted); border-radius: 50%; color: var(--muted); font-size: 16px; }
+@keyframes turn-next { 0% { transform: translateX(60px) rotate(1.5deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes turn-prev { 0% { transform: translateX(-60px) rotate(-1.5deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes turn-today { 0% { transform: scale(.9); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.cal-grid.turn-next { animation: turn-next .38s cubic-bezier(.2, .9, .3, 1.1) both; }
+.cal-grid.turn-prev { animation: turn-prev .38s cubic-bezier(.2, .9, .3, 1.1) both; }
+.cal-grid.turn-today { animation: turn-today .38s cubic-bezier(.3, 1.4, .5, 1) both; }
+@media (max-width: 720px) {
+  .cal-head h2 { font-size: 24px; }
+  .cal-names span { padding: 6px 0; text-align: center; font-size: 10px; }
+  .cal-day { align-items: center; min-height: 56px; padding: 5px 1px; }
+  .cal-items { display: none; }
+  .cal-dots { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px; min-height: 8px; }
+  .cal-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--course); }
+  .cal-dots i.done { opacity: .35; }
+  .cal-dots i.ghost { background: none; border: 1px solid var(--course); }
+  .cal-dots i.late { background: var(--accent); }
+  .cal-dots b { font: 700 10px var(--mono); line-height: 6px; color: var(--muted); }
+}
+
+/* --- Changing tabs: the page swings in from the side, behind a band of light --- */
+@keyframes enter-right { 0% { transform: translateX(90px) scale(.94) rotate(1deg); opacity: 0; filter: blur(8px); } 60% { filter: blur(0); } 100% { transform: none; opacity: 1; filter: none; } }
+@keyframes enter-left { 0% { transform: translateX(-90px) scale(.94) rotate(-1deg); opacity: 0; filter: blur(8px); } 60% { filter: blur(0); } 100% { transform: none; opacity: 1; filter: none; } }
+.enter-right > * { animation: enter-right .55s cubic-bezier(.2, .9, .3, 1.12) both; }
+.enter-left > * { animation: enter-left .55s cubic-bezier(.2, .9, .3, 1.12) both; }
+.enter-right > :nth-child(2), .enter-left > :nth-child(2) { animation-delay: .07s; }
+.enter-right > :nth-child(3), .enter-left > :nth-child(3) { animation-delay: .14s; }
+.enter-right > :nth-child(n + 4), .enter-left > :nth-child(n + 4) { animation-delay: .21s; }
+@keyframes title-glow { 0% { text-shadow: 0 0 0 transparent; } 40% { text-shadow: 0 0 26px var(--brass); } 100% { text-shadow: 0 0 0 transparent; } }
+.enter-right .view-title em, .enter-left .view-title em { animation: title-glow 1.1s .2s ease-out both; }
+.tab-sweep { position: fixed; inset: 0; z-index: 35; overflow: hidden; pointer-events: none; }
+.tab-sweep::before { content: ''; position: absolute; top: -20%; bottom: -20%; left: 0; width: 46%; background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--brass) 50%, transparent) 42%, rgb(255 255 255 / .55) 50%, color-mix(in srgb, var(--brass) 50%, transparent) 58%, transparent); animation: sweep-right .62s cubic-bezier(.4, 0, .2, 1) both; }
+.tab-sweep.left::before { animation-name: sweep-left; }
+@keyframes sweep-right { 0% { transform: translateX(-120%) skewX(-18deg); } 100% { transform: translateX(340%) skewX(-18deg); } }
+@keyframes sweep-left { 0% { transform: translateX(340%) skewX(18deg); } 100% { transform: translateX(-120%) skewX(18deg); } }
+@keyframes tab-pop { 0% { transform: scale(1); } 35% { transform: scale(1.45) rotate(-12deg); } 70% { transform: scale(.92) rotate(6deg); } 100% { transform: none; } }
+[data-tab][aria-current="page"] svg { animation: tab-pop .55s cubic-bezier(.3, 1.5, .5, 1); }
+.subtabs a[aria-current="page"] { animation: settle .3s ease-out; }
+/* Pages inside a tab rise further than before. */
+@keyframes settle { 0% { transform: translateY(30px) scale(.97); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+/* --- A livelier chart behind the pages: brighter, quicker, with dust rising and a nudge on scroll --- */
+.chart-bg { color: color-mix(in srgb, var(--brass) 38%, var(--line)); }
+.chart-rose-wrap { position: absolute; right: -24vh; top: -20vh; width: min(125vh, 1000px); aspect-ratio: 1; transform: translateY(calc(var(--sy, 0) * -.07px)); }
+.chart-bg .chart-rose { position: static; display: block; width: 100%; stroke-width: .7; opacity: .9; animation-duration: 80s; }
+.chart-lines { opacity: .75; transform: translateY(calc(var(--sy, 0) * -.03px)); }
+.chart-drift { animation-duration: 26s; }
+@keyframes kick-right { 0% { rotate: 0deg; } 100% { rotate: 60deg; } }
+@keyframes kick-left { 0% { rotate: 0deg; } 100% { rotate: -60deg; } }
+.chart-rose-wrap.kick-right { animation: kick-right 1s cubic-bezier(.2, .8, .2, 1); }
+.chart-rose-wrap.kick-left { animation: kick-left 1s cubic-bezier(.2, .8, .2, 1); }
+.mote { position: absolute; bottom: -12px; width: var(--size); height: var(--size); border-radius: 50%; background: var(--brass); opacity: 0; animation: mote var(--time) linear var(--wait) infinite; }
+@keyframes mote { 0% { transform: translate(0, 0); opacity: 0; } 12% { opacity: .55; } 80% { opacity: .35; } 100% { transform: translate(var(--sway), -108vh); opacity: 0; } }
+.calm .mote { display: none; }
+@media (max-width: 720px) { .chart-rose-wrap { right: -30vw; top: -8vh; width: 115vw; } .chart-bg .chart-rose { right: auto; top: auto; width: 100%; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .mote, .tab-sweep { display: none; } }
+@keyframes crossed { 0% { transform: scale(1); } 40% { transform: scale(1.12); background: color-mix(in srgb, var(--brass) 55%, transparent); } 100% { transform: none; } }
+.cal-item.just-crossed, .cal-dots i.just-crossed { animation: crossed .5s ease-out; }
