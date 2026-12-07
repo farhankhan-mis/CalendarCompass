@@ -220,6 +220,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
    - 1.3.1: smoother band of light on tab changes
    - 1.4.0: tidier phone layout (even gaps, rounded cards, pill switch for page tabs, two-by-two number tiles), floating main tabs on phones, and a tab change where the tapped tab zooms forward into its page
    - 1.4.1: the tidy layout and floating main tabs on laptop screens too
+   - 1.4.2: tab change retimed, and the background rose no longer snaps back after it
 9. Next: to be decided
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 

@@ -16,7 +16,7 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.4.2';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home', 'calendar'], canvas: ['plan', 'calendar', 'assignments', 'calendars'], life: ['plan', 'calendar', 'items', 'import'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -226,6 +226,7 @@ function route() {
   }
   lastRoute = key;
 }
+let roseTurn = 0; // how far tab changes have turned the chart's rose, in degrees
 /** A change of main tab: the tapped tab grows from where it sits until it covers the screen, its icon coming forward, then clears to show the page. */
 function tabZoom(view, side) {
   for (const old of document.querySelectorAll('.tab-zoom, .tab-zoom-icon')) old.remove();
@@ -250,15 +251,15 @@ function tabZoom(view, side) {
       { transform: `scale(${small})`, opacity: 1 },
       { transform: 'scale(1)', opacity: 1, offset: .55 },
       { transform: 'scale(1)', opacity: 0 }
-    ], { duration: 420, easing: 'cubic-bezier(.3, 0, .2, 1)', fill: 'forwards' }).finished.then(() => disc.remove(), () => disc.remove());
+    ], { duration: 600, easing: 'cubic-bezier(.3, 0, .2, 1)', fill: 'forwards' }).finished.then(() => disc.remove(), () => disc.remove());
     icon.animate([
       { transform: 'translate(0, 0) scale(1)', opacity: 1 },
       { transform: `translate(${innerWidth / 2 - x}px, ${innerHeight / 2 - y}px) scale(6)`, opacity: 1, offset: .55 },
       { transform: `translate(${innerWidth / 2 - x}px, ${innerHeight / 2 - y}px) scale(11)`, opacity: 0 }
-    ], { duration: 420, easing: 'cubic-bezier(.3, 0, .2, 1)', fill: 'forwards' }).finished.then(() => icon.remove(), () => icon.remove());
+    ], { duration: 600, easing: 'cubic-bezier(.3, 0, .2, 1)', fill: 'forwards' }).finished.then(() => icon.remove(), () => icon.remove());
   }
   const rose = document.querySelector('.chart-rose-wrap');
-  if (rose) { rose.classList.remove('kick-left', 'kick-right'); void rose.offsetWidth; rose.classList.add(`kick-${side}`); }
+  if (rose) { roseTurn += side === 'right' ? 50 : -50; rose.style.rotate = `${roseTurn}deg`; }
 }
 /** Hides the tabs, cards and choices of a section that is switched off. */
 function applySections() {

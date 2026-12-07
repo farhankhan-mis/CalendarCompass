@@ -824,9 +824,9 @@ button.course-row:hover .row-go { color: var(--ink); transform: translateX(3px);
 .tab-zoom-icon { position: fixed; z-index: 46; width: 24px; height: 24px; color: var(--brass); pointer-events: none; will-change: transform, opacity; }
 .tab-zoom-icon svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 @keyframes enter-zoom { 0% { transform: scale(.86); opacity: 0; } 100% { transform: none; opacity: 1; } }
-.enter-zoom > * { animation: enter-zoom .28s .18s cubic-bezier(.2, .9, .3, 1.1) both; }
-.enter-zoom > :nth-child(2) { animation-delay: .21s; }
-.enter-zoom > :nth-child(n + 3) { animation-delay: .24s; }
+.enter-zoom > * { animation: enter-zoom .4s .27s cubic-bezier(.2, .9, .3, 1.1) both; }
+.enter-zoom > :nth-child(2) { animation-delay: .31s; }
+.enter-zoom > :nth-child(n + 3) { animation-delay: .35s; }
 .enter-zoom .view-title em { animation: title-glow .8s .25s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .tab-zoom, .tab-zoom-icon { display: none; } }
 
@@ -858,3 +858,7 @@ button.course-row:hover .row-go { color: var(--ink); transform: translateX(3px);
   .calm .tabs a { animation: none; }
 }
 @media (min-width: 781px) { .toast { bottom: calc(96px + env(safe-area-inset-bottom)); } }
+
+/* The rose glides to its new angle on a tab change and stays there. */
+.chart-rose-wrap { transition: rotate 1.4s cubic-bezier(.2, .8, .2, 1); }
+.calm .chart-rose-wrap { transition: none; }
