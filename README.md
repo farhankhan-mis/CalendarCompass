@@ -1,8 +1,8 @@
 # Calendar Compass
 
-[![Tests](https://github.com/farhankhan-mis/canvas-compass/actions/workflows/test.yml/badge.svg)](https://github.com/farhankhan-mis/canvas-compass/actions/workflows/test.yml)
+[![Tests](https://github.com/farhankhan-mis/CalendarCompass/actions/workflows/test.yml/badge.svg)](https://github.com/farhankhan-mis/CalendarCompass/actions/workflows/test.yml)
 
-A private, browser-based planner for schoolwork and everyday life. It imports Canvas LMS `.ics` calendar exports and lets you add anything else by hand. (The project began as Canvas Compass, which is why the repository keeps that name.) **[Open the app](https://farhankhan-mis.github.io/canvas-compass/)**
+A private, browser-based planner for schoolwork and everyday life. It imports Canvas LMS `.ics` calendar exports and lets you add anything else by hand. (The project began as Canvas Compass.) **[Open the app](https://farhankhan-mis.github.io/CalendarCompass/)**
 
 Every push runs the automated tests on GitHub; the badge above shows whether the latest version passes.
 
