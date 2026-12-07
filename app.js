@@ -16,7 +16,7 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.4.0';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home', 'calendar'], canvas: ['plan', 'calendar', 'assignments', 'calendars'], life: ['plan', 'calendar', 'items', 'import'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -209,14 +209,13 @@ function route() {
   document.title = next.view === 'overview' ? 'Calendar Compass' : `${NAMES[next.view]} · Calendar Compass`;
   if (key === lastRoute) return;
   // The page being opened settles into place, a part at a time.
-  for (const el of document.querySelectorAll('.enter, .enter-left, .enter-right')) el.classList.remove('enter', 'enter-left', 'enter-right');
+  for (const el of document.querySelectorAll('.enter, .enter-zoom')) el.classList.remove('enter', 'enter-zoom');
   if (lastRoute && !calm()) {
     const viewEl = document.querySelector(`[data-view="${next.view}"]`), before = lastRoute.split('/')[0], order = Object.keys(ROUTES);
     if (before !== next.view) {
-      // Another main tab: the page swings in from the side that tab sits on, behind a sweep of light.
-      const side = order.indexOf(next.view) > order.indexOf(before) ? 'right' : 'left';
-      viewEl.classList.add(`enter-${side}`);
-      tabSweep(side);
+      // Another main tab: its button swells up towards you until it fills the screen, then opens into the page.
+      viewEl.classList.add('enter-zoom');
+      tabZoom(next.view, order.indexOf(next.view) > order.indexOf(before) ? 'right' : 'left');
     } else (viewEl.querySelector(`[data-sub="${next.page}"]`) || viewEl).classList.add('enter');
   }
   // Tell keyboard and screen-reader users the page changed by moving focus to its heading.
@@ -227,14 +226,37 @@ function route() {
   }
   lastRoute = key;
 }
-/** A band of light across the screen and a turn of the chart's rose, for a change of main tab. */
-function tabSweep(side) {
-  document.querySelector('.tab-sweep')?.remove();
-  const sweep = document.createElement('div');
-  sweep.className = `tab-sweep ${side}`;
-  sweep.setAttribute('aria-hidden', 'true');
-  document.body.append(sweep);
-  setTimeout(() => sweep.remove(), 1200);
+/** A change of main tab: the tapped tab grows from where it sits until it covers the screen, its icon coming forward, then clears to show the page. */
+function tabZoom(view, side) {
+  for (const old of document.querySelectorAll('.tab-zoom, .tab-zoom-icon')) old.remove();
+  const tab = document.querySelector(`[data-tab="${view}"]`);
+  const box = tab?.getBoundingClientRect();
+  if (box && box.width) {
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    // Big enough to reach the farthest corner from the tab.
+    const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + 20;
+    const disc = document.createElement('div');
+    disc.className = 'tab-zoom';
+    disc.setAttribute('aria-hidden', 'true');
+    Object.assign(disc.style, { left: `${x - reach}px`, top: `${y - reach}px`, width: `${reach * 2}px`, height: `${reach * 2}px` });
+    const icon = document.createElement('div');
+    icon.className = 'tab-zoom-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = tab.querySelector('svg')?.outerHTML || '';
+    Object.assign(icon.style, { left: `${x - 12}px`, top: `${y - 12}px` });
+    document.body.append(disc, icon);
+    const small = Math.max(box.width, box.height) / 2 / reach;
+    disc.animate([
+      { transform: `scale(${small})`, opacity: 1 },
+      { transform: 'scale(1)', opacity: 1, offset: .55 },
+      { transform: 'scale(1)', opacity: 0 }
+    ], { duration: 420, easing: 'cubic-bezier(.3, 0, .2, 1)', fill: 'forwards' }).finished.then(() => disc.remove(), () => disc.remove());
+    icon.animate([
+      { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+      { transform: `translate(${innerWidth / 2 - x}px, ${innerHeight / 2 - y}px) scale(6)`, opacity: 1, offset: .55 },
+      { transform: `translate(${innerWidth / 2 - x}px, ${innerHeight / 2 - y}px) scale(11)`, opacity: 0 }
+    ], { duration: 420, easing: 'cubic-bezier(.3, 0, .2, 1)', fill: 'forwards' }).finished.then(() => icon.remove(), () => icon.remove());
+  }
   const rose = document.querySelector('.chart-rose-wrap');
   if (rose) { rose.classList.remove('kick-left', 'kick-right'); void rose.offsetWidth; rose.classList.add(`kick-${side}`); }
 }
