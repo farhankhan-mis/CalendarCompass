@@ -10,14 +10,11 @@
 
 import { DEFAULT_EFFORT, safeUrl } from './planner.js';
 
-export const TASK_COLUMNS = ['uid', 'title', 'course', 'url', 'due', 'deleted', 'source', 'section', 'updated_at', 'synced_at'];
+export const TASK_COLUMNS = ['uid', 'title', 'course', 'url', 'due', 'deleted', 'source', 'section', 'canvas_due', 'updated_at', 'synced_at'];
 // Older databases lack the newer columns. Each step down drops the most recent one:
-// without supabase/006 (section), then also without supabase/004 (source).
-const TASK_TIERS = [
-  TASK_COLUMNS,
-  TASK_COLUMNS.filter(column => column !== 'section'),
-  TASK_COLUMNS.filter(column => column !== 'section' && column !== 'source')
-];
+// without supabase/008 (canvas_due), then without supabase/006 (section), then also without supabase/004 (source).
+const without = (...names) => TASK_COLUMNS.filter(column => !names.includes(column));
+const TASK_TIERS = [TASK_COLUMNS, without('canvas_due'), without('canvas_due', 'section'), without('canvas_due', 'section', 'source')];
 export const META_COLUMNS = ['uid', 'completed', 'effort', 'notes', 'actual_minutes', 'completed_at', 'pinned', 'updated_at', 'synced_at'];
 // Each step down drops the most recent addition: without supabase/007 (pinned),
 // then also without supabase/005 (actual_minutes, completed_at).
@@ -33,7 +30,7 @@ const PUSH_CHUNK = 200;
 const OVERLAP_MS = 60000;
 
 export function emptySyncState() {
-  return { userId: null, cursors: { tasks: null, task_meta: null }, known: { tasks: {}, task_meta: {} }, lastSyncedAt: null, waitingPins: [] };
+  return { userId: null, cursors: { tasks: null, task_meta: null }, known: { tasks: {}, task_meta: {} }, lastSyncedAt: null, waitingPins: [], waitingDates: [] };
 }
 
 /** Accepts anything read from storage and returns a valid sync state. */
@@ -46,7 +43,8 @@ export function normalizeSyncState(raw) {
     cursors: { tasks: raw.cursors?.tasks || null, task_meta: raw.cursors?.task_meta || null },
     known: { tasks: map(raw.known?.tasks), task_meta: map(raw.known?.task_meta) },
     lastSyncedAt: raw.lastSyncedAt || null,
-    waitingPins: Array.isArray(raw.waitingPins) ? raw.waitingPins.filter(uid => typeof uid === 'string') : []
+    waitingPins: Array.isArray(raw.waitingPins) ? raw.waitingPins.filter(uid => typeof uid === 'string') : [],
+    waitingDates: Array.isArray(raw.waitingDates) ? raw.waitingDates.filter(uid => typeof uid === 'string') : []
   };
 }
 
@@ -59,7 +57,7 @@ export function taskToRow(task) {
   return {
     uid: task.uid, title: clamp(task.title, 500), course: clamp(task.course, 200), url: clamp(task.url, 2000),
     due: task.due, deleted: Boolean(task.deleted), source: clamp(task.source, 64),
-    section: task.section === 'life' ? 'life' : 'canvas', updated_at: task.updatedAt
+    section: task.section === 'life' ? 'life' : 'canvas', canvas_due: task.canvasDue || null, updated_at: task.updatedAt
   };
 }
 export function metaToRow(uid, entry) {
@@ -81,6 +79,7 @@ function rowToTask(row, local) {
     // Same field order as planner.js, so an unchanged record compares as unchanged.
     section: typeof row.section === 'string' ? (row.section === 'life' ? 'life' : 'canvas') : (local?.section || 'canvas'),
     source: typeof row.source === 'string' ? row.source : (local?.source || ''),
+    canvasDue: 'canvas_due' in row ? (valid(row.canvas_due) ? iso(row.canvas_due) : '') : (local?.canvasDue || ''),
     updatedAt: iso(row.updated_at), deleted: Boolean(row.deleted)
   };
 }
@@ -175,6 +174,15 @@ export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 
   // "No such column" (HTTP 400): the database predates a newer column. Step down and carry on.
   // The step is not saved, so the full set is tried again the next time the app opens.
   sync.taskTier ||= 0;
+  // Never earlier than the record's own stamp, in case this device's clock is behind.
+  const later = record => new Date(Math.max(Date.parse(now()), Date.parse(record.updatedAt) + 1)).toISOString();
+  // Dates changed while the database could not record "this date was changed" were
+  // remembered. Stamp them as changed before the full columns are tried, so this
+  // device's copy (the only one that knows) is the one that is sent.
+  if (sync.taskTier === 0 && sync.waitingDates?.length) {
+    const waiting = new Set(sync.waitingDates);
+    state.tasks = state.tasks.map(task => (waiting.has(task.uid) ? { ...task, updatedAt: later(task) } : task));
+  }
   for (;;) {
     try { await pullTable(api, sync, 'tasks', TASK_TIERS[sync.taskTier], applyTasks); break; }
     catch (error) {
@@ -183,14 +191,13 @@ export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 
     }
   }
   const columns = TASK_TIERS[sync.taskTier];
+  if (columns.includes('canvas_due')) sync.waitingDates = [];
   const applyMeta = rows => { report.pulled += applyRemoteMeta(state, sync, rows); };
   sync.metaTier ||= 0;
   // Pins made while the database could not hold them were remembered. Whenever the full
   // set of columns is about to be tried, stamp those records as changed first, so the copy
   // on this device (the only one that knows about the pin) is the one that wins and is sent.
   if (sync.metaTier === 0 && sync.waitingPins?.length) {
-    // Never earlier than the record's own stamp, in case this device's clock is behind.
-    const later = entry => new Date(Math.max(Date.parse(now()), Date.parse(entry.updatedAt) + 1)).toISOString();
     for (const uid of sync.waitingPins) if (state.meta[uid]) state.meta[uid] = { ...state.meta[uid], updatedAt: later(state.meta[uid]) };
   }
   for (;;) {
@@ -212,6 +219,10 @@ export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 
     for (const row of pending.tasks) delete row.section;
   }
   if (!columns.includes('source')) for (const row of pending.tasks) delete row.source;
+  if (!columns.includes('canvas_due')) {
+    sync.waitingDates = [...new Set([...(sync.waitingDates || []), ...pending.tasks.filter(row => row.canvas_due).map(row => row.uid)])];
+    for (const row of pending.tasks) delete row.canvas_due;
+  }
   // A database that cannot record pins yet: everything else about a pinned item is sent,
   // and the item is remembered so its pin follows once the database is updated.
   if (!metaColumns.includes('pinned')) {

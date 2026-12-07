@@ -145,6 +145,8 @@ Each plan opens with a compass that starts the week in pieces. Every item ticked
 - **Focus bar:** under the compass on every plan. On Canvas the buttons are classes, on Life they are lists, on the Overview the two sections. Choose one or more, switch on "My picks only", or both. This narrows the next move and the schedule; the compass still counts everything due this week.
 - **Picks:** tap the pin beside any item. Pins sync between devices once `supabase/007_pins.sql` has been run; until then they stay on the device where they were made and upload by themselves afterwards.
 - **Finished this week:** every plan lists what was ticked off since Monday, each with a Put back button.
+- **Editing:** the pencil beside a task opens one edit screen for its due date and time, how long it will take (any number of minutes), how long it took, and notes. The three-dots menu holds the rest: open in Canvas, mark complete or put back, record time, duplicate or move a Life item, remove or restore.
+- **Changed dates:** moving a Canvas assignment's date keeps the date Canvas gave. Adding the Canvas file again leaves your date alone unless the instructor has moved the deadline, in which case the new official date takes over and the app says so. The "date changed" mark syncs once `supabase/008_changed_dates.sql` has been run; the new date itself syncs either way.
 - **Week headings:** the Assignments and Items pages group work under Overdue, Due this week, one heading per later week, No date, and Finished. Tapping a class or list on a plan opens that page showing only it.
 - **Finishing the week:** ticking the last item glides the page to the compass, the last piece snaps in, and three rings of light spread out from it.
 
@@ -193,6 +195,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
 8. ~~Calendar Compass: Canvas and Life sections, overview, adding items by hand, introduction, feedback form~~ (version 0.8)
    - 0.8.1: compass theme (navy, brass and parchment) and the weekly repair compass
    - 0.8.2: focus bar and pins, "Finished this week" with Put back, week headings, class and list click-through, guided tour of every tab
+   - 0.8.3: edit any task (date, time needed, time taken, notes) with a pencil and a three-dots menu; changed dates survive re-import
 9. Next: plain-words adding, repeats and starter lists (0.9); events and clash warnings (1.0); importing other calendars and pasted lists (1.1); public-ready polish (1.2)
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 

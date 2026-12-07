@@ -52,6 +52,8 @@ export function migrateState(raw) {
       section: task.section === 'life' ? 'life' : 'canvas',
       // Which import first brought this task in ('' for tasks saved before imports were tracked).
       source: typeof task.source === 'string' ? task.source : '',
+      // Set when the person moved a Canvas assignment's date: the date Canvas gave it.
+      canvasDue: task.section !== 'life' && task.canvasDue && !Number.isNaN(Date.parse(task.canvasDue)) ? new Date(task.canvasDue).toISOString() : '',
       updatedAt: task.updatedAt || LEGACY_TIMESTAMP,
       deleted: Boolean(task.deleted)
     }));
@@ -84,25 +86,33 @@ function sortByDue(tasks) {
  * New tasks are tagged with `source`, the time of this import, so the whole import
  * can be listed and removed later. The file's name is deliberately not kept: a Canvas
  * download can carry the private feed token in its name.
+ *
+ * A date the person changed themselves is kept, as long as Canvas still gives the date
+ * it gave before. If the date in Canvas itself has moved, the new official date takes
+ * over and the task is listed in `moved`.
  */
 export function mergeImport(tasks, imported, now = nowIso(), source = now) {
   const byUid = new Map(tasks.map(task => [task.uid, task]));
   let added = 0, updated = 0, stillRemoved = 0;
+  const moved = [];
   for (const item of imported) {
     const incoming = normalizeTask(item);
     const existing = byUid.get(incoming.uid);
     if (!existing) {
-      byUid.set(incoming.uid, { ...incoming, section: 'canvas', source, updatedAt: now, deleted: false });
+      byUid.set(incoming.uid, { ...incoming, section: 'canvas', source, canvasDue: '', updatedAt: now, deleted: false });
       added += 1;
       continue;
     }
     if (existing.deleted) stillRemoved += 1;
-    if (CONTENT_FIELDS.some(field => existing[field] !== incoming[field])) {
-      byUid.set(incoming.uid, { ...existing, ...incoming, updatedAt: now });
+    const schoolMoved = Boolean(existing.canvasDue) && incoming.due !== existing.canvasDue;
+    const next = existing.canvasDue && !schoolMoved ? { ...incoming, due: existing.due } : incoming;
+    if (schoolMoved || CONTENT_FIELDS.some(field => existing[field] !== next[field])) {
+      byUid.set(incoming.uid, { ...existing, ...next, canvasDue: schoolMoved ? '' : existing.canvasDue || '', updatedAt: now });
       updated += 1;
+      if (schoolMoved && !existing.deleted) moved.push({ uid: incoming.uid, title: incoming.title, due: incoming.due });
     }
   }
-  return { tasks: sortByDue([...byUid.values()]), added, updated, stillRemoved };
+  return { tasks: sortByDue([...byUid.values()]), added, updated, stillRemoved, moved };
 }
 
 /**
@@ -149,7 +159,7 @@ function itemFields(fields) {
 /** Adds an item typed in by hand to Life Compass. Returns { tasks, task }. */
 export function addItem(tasks, fields, uid, now = nowIso()) {
   const { title, course, due } = itemFields(fields);
-  const task = { uid, title, course, description: '', url: '', due, section: 'life', source: 'manual', updatedAt: now, deleted: false };
+  const task = { uid, title, course, description: '', url: '', due, section: 'life', source: 'manual', canvasDue: '', updatedAt: now, deleted: false };
   return { tasks: sortByDue([...tasks, task]), task };
 }
 
@@ -160,6 +170,23 @@ export function editItem(tasks, uid, fields, now = nowIso()) {
     if (task.uid !== uid || task.section !== 'life') return task;
     const changed = ['title', 'course', 'due'].some(field => task[field] !== next[field]);
     return changed ? { ...task, ...next, updatedAt: now } : task;
+  }));
+}
+
+/**
+ * Moves a task's due date. For a Canvas assignment the date Canvas gave is remembered in
+ * `canvasDue`, so it can be shown and gone back to; setting the date back to that one
+ * clears it. Returns the new task list.
+ */
+export function changeDue(tasks, uid, due, now = nowIso()) {
+  const date = new Date(due);
+  if (Number.isNaN(date.getTime())) throw new Error('That date is not valid.');
+  const iso = date.toISOString();
+  return sortByDue(tasks.map(task => {
+    if (task.uid !== uid || task.due === iso) return task;
+    if (task.section === 'life') return { ...task, due: iso, updatedAt: now };
+    const original = task.canvasDue || task.due;
+    return { ...task, due: iso, canvasDue: iso === original ? '' : original, updatedAt: now };
   }));
 }
 

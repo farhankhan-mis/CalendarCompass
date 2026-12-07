@@ -26,7 +26,7 @@ const T1 = '2026-12-05T10:00:00.000Z', T2 = '2026-12-05T11:00:00.000Z';
   let { tasks, task } = addItem([], { title: '  Pay rent ', list: ' Bills ', due: at(2026, 12, 8, 9) }, 'life-1', T1);
   assert.deepEqual(task, {
     uid: 'life-1', title: 'Pay rent', course: 'Bills', description: '', url: '', due: at(2026, 12, 8, 9).toISOString(),
-    section: 'life', source: 'manual', updatedAt: T1, deleted: false
+    section: 'life', source: 'manual', canvasDue: '', updatedAt: T1, deleted: false
   });
   ({ tasks, task } = addItem(tasks, { title: 'Clean garage' }, 'life-2', T1));
   assert.equal(task.course, 'Personal', 'a list name is optional');

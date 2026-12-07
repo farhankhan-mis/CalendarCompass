@@ -115,7 +115,7 @@
       </div>
       <section class="panel" data-sub="assignments" hidden>
         <div class="panel-heading assignments-heading">
-          <p class="view-copy">Tick the circle when something is done. Select an assignment to set how long it will take or add notes. Tap a pin to make it one of your picks.</p>
+          <p class="view-copy">Tick the circle when something is done. Use the pencil to change a date, how long it will take, or notes. The three dots hold more options. Tap a pin to make it one of your picks.</p>
           <div class="filters">
             <input id="canvasSearch" type="search" placeholder="Search assignments" aria-label="Search assignments">
             <select id="canvasGroup" aria-label="Show one class"></select>
@@ -173,7 +173,7 @@
       </div>
       <section class="panel" data-sub="items" hidden>
         <div class="panel-heading assignments-heading">
-          <p class="view-copy">Tick the circle when something is done. Select an item to change it, set how long it will take, or add notes. Tap a pin to make it one of your picks.</p>
+          <p class="view-copy">Tick the circle when something is done. Use the pencil to change an item, its date, or how long it will take. The three dots hold more options. Tap a pin to make it one of your picks.</p>
           <div class="filters">
             <input id="lifeSearch" type="search" placeholder="Search items" aria-label="Search items">
             <select id="lifeGroup" aria-label="Show one list"></select>
@@ -314,54 +314,44 @@
     <button id="timeSkip" class="quiet-button" type="button">Skip</button>
   </div>
 
-  <dialog id="taskDialog" aria-labelledby="dialogTitle">
-    <form id="taskForm" method="dialog">
-      <button id="dialogClose" class="dialog-close" type="button" aria-label="Close without saving">×</button>
-      <p class="eyebrow">Plan this task</p>
-      <h2 id="dialogTitle"></h2>
-      <input id="dialogUid" type="hidden">
-      <label>Estimated effort
-        <select id="effortInput">
-          <option value="15">15 minutes</option><option value="30">30 minutes</option>
-          <option value="45">45 minutes</option><option value="60">1 hour</option>
-          <option value="90">1.5 hours</option><option value="120">2 hours</option>
-          <option value="180">3 hours</option><option value="240">4 hours</option>
-        </select>
-      </label>
-      <label>Notes<textarea id="notesInput" rows="4" placeholder="Add requirements, links, or your next step…"></textarea></label>
-      <button class="primary-button wide" value="default" type="submit">Save task</button>
-      <button id="editItemButton" class="quiet-button" type="button" hidden>Change name, list or date</button>
-      <button id="removeButton" class="quiet-button" type="button">Remove from list</button>
+  <dialog id="itemDialog" aria-labelledby="itemTitle">
+    <form id="itemForm" method="dialog" novalidate>
+      <button class="dialog-close" type="button" data-close aria-label="Close without saving">×</button>
+      <p class="eyebrow" id="itemEyebrow">Life Compass</p>
+      <h2 id="itemTitle">Add an item</h2>
+      <input id="itemUid" type="hidden">
+      <div id="itemLifeFields">
+        <label for="itemName">What is it?</label>
+        <input id="itemName" type="text" maxlength="200" autocomplete="off" placeholder="Renew car registration">
+        <label for="itemList">List</label>
+        <input id="itemList" type="text" maxlength="60" autocomplete="off" list="listNames" placeholder="Personal">
+        <datalist id="listNames"></datalist>
+        <p class="sync-hint">Lists group things together, such as Home, Car, Bills or Family. Type a new name to start a list.</p>
+      </div>
+      <div class="field-pair">
+        <div><label for="itemDate" id="itemDateLabel">Date (optional)</label><input id="itemDate" type="date"></div>
+        <div><label for="itemTime" id="itemTimeLabel">Time (optional)</label><input id="itemTime" type="time"></div>
+      </div>
+      <p id="itemCanvasDate" class="date-note" hidden><span id="itemCanvasText"></span> <button id="itemUseCanvas" class="link-button" type="button">Use the Canvas date</button></p>
+      <p id="itemDateHint" class="sync-hint" hidden>Plans changed? Set the date you are really working to. If your instructor moves the deadline in Canvas, the new official date takes over the next time you add your Canvas file.</p>
+      <label for="itemEffort">How long will it take?</label>
+      <select id="itemEffort"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option><option value="300">5 hours</option><option value="360">6 hours</option><option value="480">8 hours</option><option value="other">Other…</option></select>
+      <div id="itemEffortOtherWrap" hidden><label for="itemEffortOther">Minutes it will take</label><input id="itemEffortOther" type="number" inputmode="numeric" min="1" max="1440" placeholder="75"></div>
+      <div id="itemTookWrap" hidden>
+        <label for="itemTook">How long did it take?</label>
+        <select id="itemTook"><option value="">Not recorded</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option><option value="300">5 hours</option><option value="360">6 hours</option><option value="480">8 hours</option><option value="other">Other…</option></select>
+        <div id="itemTookOtherWrap" hidden><label for="itemTookOther">Minutes it took</label><input id="itemTookOther" type="number" inputmode="numeric" min="1" max="6000" placeholder="75"></div>
+        <p class="sync-hint">The planner compares this with your estimate and adjusts future plans for this class or list.</p>
+      </div>
+      <label for="itemNotes">Notes</label>
+      <textarea id="itemNotes" rows="3" maxlength="2000" placeholder="Requirements, links, or your next step…"></textarea>
+      <p id="itemError" class="sync-message" role="alert"></p>
+      <button class="primary-button wide" type="submit">Save</button>
+      <button id="itemRemove" class="quiet-button" type="button" hidden>Remove from list</button>
     </form>
   </dialog>
 
-  <dialog id="itemDialog" aria-labelledby="itemTitle">
-    <form id="itemForm" method="dialog">
-      <button class="dialog-close" type="button" data-close aria-label="Close without saving">×</button>
-      <p class="eyebrow">Life Compass</p>
-      <h2 id="itemTitle">Add an item</h2>
-      <input id="itemUid" type="hidden">
-      <label for="itemName">What is it?</label>
-      <input id="itemName" type="text" maxlength="200" autocomplete="off" placeholder="Renew car registration" required>
-      <label for="itemList">List</label>
-      <input id="itemList" type="text" maxlength="60" autocomplete="off" list="listNames" placeholder="Personal">
-      <datalist id="listNames"></datalist>
-      <p class="sync-hint">Lists group things together, such as Home, Car, Bills or Family. Type a new name to start a list.</p>
-      <div class="field-pair">
-        <div><label for="itemDate">Date (optional)</label><input id="itemDate" type="date"></div>
-        <div><label for="itemTime">Time (optional)</label><input id="itemTime" type="time"></div>
-      </div>
-      <label for="itemEffort">How long will it take?</label>
-      <select id="itemEffort">
-        <option value="15">15 minutes</option><option value="30">30 minutes</option>
-        <option value="45">45 minutes</option><option value="60">1 hour</option>
-        <option value="90">1.5 hours</option><option value="120">2 hours</option>
-        <option value="180">3 hours</option><option value="240">4 hours</option>
-      </select>
-      <p id="itemError" class="sync-message" role="alert"></p>
-      <button class="primary-button wide" type="submit">Save</button>
-    </form>
-  </dialog>
+  <div id="rowMenu" class="row-menu" role="menu" hidden></div>
 
   <dialog id="introDialog" aria-labelledby="introTitle">
     <div class="sync-body intro">
