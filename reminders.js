@@ -47,21 +47,23 @@ export function buildReminderCalendar(tasks, { lead = 'evening', now = new Date(
   for (const task of tasks) {
     const due = new Date(task.due);
     if (Number.isNaN(due.getTime())) continue;
+    // An event keeps its own start and end; a deadline becomes a half-hour block ending when it is due.
+    const ends = task.ends ? new Date(task.ends) : null;
     lines.push(
       'BEGIN:VEVENT',
       `UID:${escapeText(task.uid)}@canvas-compass`,
       `DTSTAMP:${stamp(now)}`,
-      `DTSTART:${stamp(new Date(due.getTime() - 30 * 60000))}`,
-      `DTEND:${stamp(due)}`,
-      `SUMMARY:${escapeText(`Due: ${task.title} (${task.course})`)}`
+      `DTSTART:${stamp(ends ? due : new Date(due.getTime() - 30 * 60000))}`,
+      `DTEND:${stamp(ends || due)}`,
+      `SUMMARY:${escapeText(`${ends ? '' : 'Due: '}${task.title} (${task.course})`)}`
     );
     if (task.url) lines.push(`URL:${task.url}`);
     lines.push(
       'BEGIN:VALARM',
       'ACTION:DISPLAY',
-      `DESCRIPTION:${escapeText(`${task.title} is due soon`)}`,
+      `DESCRIPTION:${escapeText(`${task.title} ${ends ? 'is coming up' : 'is due soon'}`)}`,
       // Alerts count back from the event's start, which is 30 minutes before the deadline.
-      `TRIGGER:-PT${Math.max(15, leadMinutes(due, lead) - 30)}M`,
+      `TRIGGER:-PT${ends ? leadMinutes(due, lead) : Math.max(15, leadMinutes(due, lead) - 30)}M`,
       'END:VALARM',
       'END:VEVENT'
     );

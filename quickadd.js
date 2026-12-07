@@ -14,15 +14,15 @@ const startOfDay = date => new Date(date.getFullYear(), date.getMonth(), date.ge
 const addDays = (date, count) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + count);
 
 /**
- * Reads a line. Returns { title, list, due, hasTime, repeat, minutes }:
- * `due` is a Date or null, `list` and `repeat` are '' when not given, `minutes` is null
+ * Reads a line. Returns { title, list, due, ends, hasTime, repeat, minutes }:
+ * `due` is a Date or null, `ends` is a Date when a time range was given (an event), `list` and `repeat` are '' when not given, `minutes` is null
  * when no length was given. `lists` are the names already in use, so "#bills" finds "Bills".
  */
 export function parseQuickAdd(text, now = new Date(), lists = []) {
   let rest = ` ${String(text || '').replace(/\s+/g, ' ').trim()} `;
   const today = startOfDay(now);
-  const out = { title: '', list: '', due: null, hasTime: false, repeat: '', minutes: null };
-  let date = null, time = null;
+  const out = { title: '', list: '', due: null, ends: null, hasTime: false, repeat: '', minutes: null };
+  let date = null, time = null, endTime = null;
   // Takes the first match out of the line and hands it to `use`. Returning false leaves it in.
   const take = (pattern, use) => {
     const match = new RegExp(`\\s${pattern}(?=[\\s,.!])`, 'iu').exec(rest);
@@ -54,8 +54,27 @@ export function parseQuickAdd(text, now = new Date(), lists = []) {
     out.minutes = minutes;
   });
 
+  // A time range makes it an event: 3pm-4pm, 3-4:30pm, 9am to 5pm, 14:00-15:30.
+  const MERIDIEM = '(am|pm|a\\.m\\.|p\\.m\\.)';
+  const BETWEEN = '\\s*(?:-|–|—|to|until|till)\\s*';
+  take(`${LEAD}(\\d{1,2})(?::(\\d{2}))?\\s*${MERIDIEM}?${BETWEEN}(\\d{1,2})(?::(\\d{2}))?\\s*${MERIDIEM}`, match => {
+    const [, h1, m1 = '0', half1, h2, m2 = '0', half2] = match;
+    if (h1 < 1 || h1 > 12 || h2 < 1 || h2 > 12 || m1 > 59 || m2 > 59) return false;
+    const clock = (hour, half) => (Number(hour) % 12) + (half[0].toLowerCase() === 'p' ? 12 : 0);
+    endTime = [clock(h2, half2), Number(m2)];
+    // "11-1pm" starts in the morning: with no am or pm of its own, the start takes the end's
+    // unless that would put it after the end.
+    let start = clock(h1, half1 || half2);
+    if (!half1 && start * 60 + Number(m1) >= endTime[0] * 60 + endTime[1]) start = (start + 12) % 24;
+    time = [start, Number(m1)];
+  }) || take(`${LEAD}(\\d{1,2}):(\\d{2})${BETWEEN}(\\d{1,2}):(\\d{2})`, match => {
+    const [, h1, m1, h2, m2] = match.map(Number);
+    if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) return false;
+    time = [h1, m1]; endTime = [h2, m2];
+  });
+
   // The time: 5pm, 5:30 pm, 17:00, noon, midnight.
-  take(`${LEAD}(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)`, match => {
+  time || take(`${LEAD}(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)`, match => {
     const hour = Number(match[1]), minute = Number(match[2] || 0);
     if (hour < 1 || hour > 12 || minute > 59) return false;
     time = [(hour % 12) + (match[3][0].toLowerCase() === 'p' ? 12 : 0), minute];
@@ -107,6 +126,11 @@ export function parseQuickAdd(text, now = new Date(), lists = []) {
   if (date) {
     out.hasTime = Boolean(time);
     out.due = new Date(date.getFullYear(), date.getMonth(), date.getDate(), time ? time[0] : 23, time ? time[1] : 59);
+    if (endTime) {
+      // An end at or before the start (10pm-2am) is the next morning.
+      const overnight = endTime[0] * 60 + endTime[1] <= time[0] * 60 + time[1] ? 1 : 0;
+      out.ends = new Date(date.getFullYear(), date.getMonth(), date.getDate() + overnight, endTime[0], endTime[1]);
+    }
   }
 
   const title = rest.replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,-]+$/g, '').replace(/\s+(on|by|due|at|for)$/i, '');

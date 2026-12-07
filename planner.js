@@ -26,6 +26,12 @@ function repeatValue(kind, due) {
   return (kind === 'monthly' || kind === 'yearly') && day > 28 ? `${kind}:${day}` : kind;
 }
 
+// An event happens at a set time: `due` is when it starts and `ends` when it finishes.
+// Everything else is a task, due by its date and free to be done earlier.
+export const isEvent = task => Boolean(task?.ends);
+export const eventMinutes = task => (isEvent(task) ? Math.max(1, Math.round((Date.parse(task.ends) - Date.parse(task.due)) / 60000)) : 0);
+const validEnd = (task, due) => task.section === 'life' && task.ends && Date.parse(task.ends) > Date.parse(due) && Date.parse(task.ends) - Date.parse(due) <= DAY_MS;
+
 const CONTENT_FIELDS = ['title', 'course', 'description', 'url', 'due'];
 const nowIso = () => new Date().toISOString();
 
@@ -67,6 +73,7 @@ export function migrateState(raw) {
       // Set when the person moved a Canvas assignment's date: the date Canvas gave it.
       canvasDue: task.section !== 'life' && task.canvasDue && !Number.isNaN(Date.parse(task.canvasDue)) ? new Date(task.canvasDue).toISOString() : '',
       repeat: task.section === 'life' && REPEAT_FORM.test(task.repeat || '') ? task.repeat : '',
+      ends: validEnd(task, task.due) ? new Date(task.ends).toISOString() : '',
       updatedAt: task.updatedAt || LEGACY_TIMESTAMP,
       deleted: Boolean(task.deleted)
     }));
@@ -112,7 +119,7 @@ export function mergeImport(tasks, imported, now = nowIso(), source = now) {
     const incoming = normalizeTask(item);
     const existing = byUid.get(incoming.uid);
     if (!existing) {
-      byUid.set(incoming.uid, { ...incoming, section: 'canvas', source, canvasDue: '', repeat: '', updatedAt: now, deleted: false });
+      byUid.set(incoming.uid, { ...incoming, section: 'canvas', source, canvasDue: '', repeat: '', ends: '', updatedAt: now, deleted: false });
       added += 1;
       continue;
     }
@@ -168,27 +175,39 @@ function itemFields(fields) {
   if (due && Number.isNaN(due.getTime())) throw new Error('That date is not valid.');
   const kind = REPEATS.includes(fields.repeat) ? fields.repeat : '';
   if (kind && !due) throw new Error('Choose a date for something that repeats.');
-  return { title, course: String(fields.list || '').trim().slice(0, 60) || 'Personal', due: due ? due.toISOString() : NO_DATE, kind };
+  let ends = '';
+  if (fields.ends) {
+    const end = new Date(fields.ends);
+    if (!due) throw new Error('An event needs a date and a start time.');
+    if (Number.isNaN(end.getTime()) || end <= due) throw new Error('The end time must be after the start.');
+    if (end - due > DAY_MS) throw new Error('An event can last one day at most.');
+    ends = end.toISOString();
+  }
+  return { title, course: String(fields.list || '').trim().slice(0, 60) || 'Personal', due: due ? due.toISOString() : NO_DATE, kind, ends };
 }
 
 /** Adds an item typed in by hand to Life Compass. Returns { tasks, task }. */
 export function addItem(tasks, fields, uid, now = nowIso()) {
-  const { title, course, due, kind } = itemFields(fields);
-  const task = { uid, title, course, description: '', url: '', due, section: 'life', source: 'manual', canvasDue: '', repeat: repeatValue(kind, due), updatedAt: now, deleted: false };
+  const { title, course, due, kind, ends } = itemFields(fields);
+  const task = { uid, title, course, description: '', url: '', due, section: 'life', source: 'manual', canvasDue: '', repeat: repeatValue(kind, due), ends, updatedAt: now, deleted: false };
   return { tasks: sortByDue([...tasks, task]), task };
 }
 
 /**
- * Changes the name, list, date or repeat of a hand-made item. Leave `repeat` out to keep
- * whatever the item has. Returns the new task list.
+ * Changes the name, list, date, repeat or end time of a hand-made item. Leave `repeat` out
+ * to keep whatever the item has; leave `ends` out and an event keeps its length.
+ * Returns the new task list.
  */
 export function editItem(tasks, uid, fields, now = nowIso()) {
   const current = tasks.find(task => task.uid === uid && task.section === 'life');
   if (!current) return tasks;
-  const { kind, ...next } = itemFields(fields.repeat === undefined ? { ...fields, repeat: repeatKind(current) } : fields);
+  const given = { ...fields };
+  if (given.repeat === undefined) given.repeat = repeatKind(current);
+  if (given.ends === undefined) given.ends = current.ends && given.due ? new Date(new Date(given.due).getTime() + Date.parse(current.ends) - Date.parse(current.due)) : null;
+  const { kind, ...next } = itemFields(given);
   // Same rhythm and same date: keep the remembered day of the month.
   next.repeat = kind === repeatKind(current) && next.due === current.due ? current.repeat : repeatValue(kind, next.due);
-  const changed = ['title', 'course', 'due', 'repeat'].some(field => current[field] !== next[field]);
+  const changed = ['title', 'course', 'due', 'repeat', 'ends'].some(field => current[field] !== next[field]);
   return changed ? sortByDue(tasks.map(task => (task === current ? { ...task, ...next, updatedAt: now } : task))) : tasks;
 }
 
@@ -212,6 +231,8 @@ export function nextDue(task, now = Date.now()) {
   while (step(count) <= now && count < 5000) count += 1;
   return step(count);
 }
+// An event that moves keeps its length.
+const shiftEnd = (task, due) => (task.ends ? new Date(Date.parse(due) + Date.parse(task.ends) - Date.parse(task.due)).toISOString() : '');
 const seriesOf = uid => uid.replace(/~\d{8}$/, '');
 // The same occurrence gets the same id on every device, so ticking it on two of them makes one.
 const occurrenceUid = (uid, due) => `${seriesOf(uid)}~${due.slice(0, 10).replace(/-/g, '')}`;
@@ -232,7 +253,7 @@ export function addNextOccurrence(tasks, meta, uid, now = nowIso()) {
     const next = { ...existing, deleted: false, updatedAt: now };
     return { tasks: tasks.map(item => (item === existing ? next : item)), next };
   }
-  const next = { ...task, uid: id, due, updatedAt: now, deleted: false };
+  const next = { ...task, uid: id, due, ends: shiftEnd(task, due), updatedAt: now, deleted: false };
   const entry = meta[uid];
   if (entry && (entry.effort !== DEFAULT_EFFORT || entry.notes)) updateMeta(meta, id, { effort: entry.effort, notes: entry.notes }, now);
   return { tasks: sortByDue([...tasks, next]), next };
@@ -250,6 +271,44 @@ export function dropNextOccurrence(tasks, meta, uid, now = nowIso()) {
     .sort((a, b) => a.due.localeCompare(b.due))[0];
   if (!following || following.deleted || meta[following.uid]?.completed) return tasks;
   return tasks.map(item => (item === following ? { ...item, deleted: true, updatedAt: now } : item));
+}
+
+/** Each time an event happens between `from` and `to`: itself, then its repeats still to come. */
+function occurrences(task, from, to) {
+  const length = Date.parse(task.ends) - Date.parse(task.due);
+  const found = [];
+  let current = task;
+  for (let count = 0; count < 400; count++) {
+    const start = Date.parse(current.due);
+    if (start >= to) break;
+    if (start + length > from) found.push({ start, end: start + length });
+    // Jump straight to the first round that could reach `from`, then go one at a time.
+    const next = nextDue(current, Math.max(start, from - length));
+    if (!next) break;
+    current = { ...current, due: next.toISOString() };
+  }
+  return found;
+}
+
+/**
+ * The open events that overlap `candidate`. Each is { task, start, end }, the overlapping
+ * occurrence in milliseconds. Repeating events are followed forward, so a one-off
+ * appointment weeks away is still caught against a weekly class. With `ahead`, a repeating
+ * candidate's own future rounds are checked too (for the moment it is being saved).
+ */
+export function findClashes(tasks, meta, candidate, { ahead = false, weeks = 8 } = {}) {
+  if (!isEvent(candidate)) return [];
+  const from = Date.parse(candidate.due);
+  const to = ahead && repeatKind(candidate) ? from + weeks * 7 * DAY_MS : Date.parse(candidate.ends);
+  const mine = occurrences(candidate, from, to);
+  const clashes = [];
+  for (const other of tasks) {
+    if (!isEvent(other) || other.deleted || meta[other.uid]?.completed) continue;
+    if (seriesOf(other.uid) === seriesOf(candidate.uid)) continue; // itself, or its own next round
+    const hit = occurrences(other, from, to).find(theirs => mine.some(one => one.start < theirs.end && theirs.start < one.end));
+    if (hit) clashes.push({ task: other, start: hit.start, end: hit.end });
+  }
+  return clashes.sort((a, b) => a.start - b.start);
 }
 
 /** The Life lists in use, in name order, each with how many items it holds and how many are open. */
@@ -303,7 +362,7 @@ export function changeDue(tasks, uid, due, now = nowIso()) {
   const iso = date.toISOString();
   return sortByDue(tasks.map(task => {
     if (task.uid !== uid || task.due === iso) return task;
-    if (task.section === 'life') return { ...task, due: iso, repeat: repeatValue(repeatKind(task), iso), updatedAt: now };
+    if (task.section === 'life') return { ...task, due: iso, repeat: repeatValue(repeatKind(task), iso), ends: shiftEnd(task, iso), updatedAt: now };
     const original = task.canvasDue || task.due;
     return { ...task, due: iso, canvasDue: iso === original ? '' : original, updatedAt: now };
   }));
@@ -374,7 +433,7 @@ export function buildWeekPlan(openTasks, meta, minutesPerDay, now = Date.now(), 
   const slots = Array.from({ length: horizon }, (_, index) => {
     const date = new Date(first);
     date.setDate(first.getDate() + index);
-    return { date: date.toISOString(), items: [], planned: 0, capacity: minutesPerDay };
+    return { date: date.toISOString(), items: [], planned: 0, capacity: minutesPerDay, events: 0 };
   });
   const place = (task, need, from, to, late) => {
     for (let index = from; index <= to && need > 0; index++) {
@@ -389,8 +448,20 @@ export function buildWeekPlan(openTasks, meta, minutesPerDay, now = Date.now(), 
   };
   const atRisk = [];
   let needed = 0;
+  // Events go on their own day first and use up its time; work is then fitted around them.
+  // One that has already passed is not planned: it shows as overdue until it is ticked off.
   const queue = [...openTasks].sort((a, b) => new Date(a.due) - new Date(b.due));
+  for (const task of queue.filter(isEvent)) {
+    const slot = slots[daysUntil(task.due, now)];
+    if (!slot || Date.parse(task.ends) <= now) continue;
+    const minutes = eventMinutes(task);
+    slot.items.push({ task, minutes, late: false, event: true });
+    slot.planned += minutes;
+    slot.events += minutes;
+    if (daysUntil(task.due, now) < days) needed += minutes;
+  }
   for (const task of queue) {
+    if (isEvent(task)) continue;
     const dueIn = daysUntil(task.due, now);
     if (dueIn >= horizon) continue;
     const need = expectedMinutes(task, meta, factors);
@@ -431,7 +502,8 @@ export function isPastDue(due, now = Date.now()) {
 }
 
 export function isOverdue(task, meta, now = Date.now()) {
-  return !isComplete(meta, task.uid) && isPastDue(task.due, now);
+  // An event is only late once it has finished.
+  return !isComplete(meta, task.uid) && isPastDue(task.ends || task.due, now);
 }
 
 export function priority(task, meta, now = Date.now()) {

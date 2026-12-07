@@ -161,7 +161,7 @@
       <form id="quickForm" class="quick-add" autocomplete="off" novalidate>
         <label for="quickInput">Quick add</label>
         <div class="quick-row">
-          <input id="quickInput" type="text" maxlength="260" enterkeyhint="done" placeholder="Pay rent friday 5pm every month #Bills" aria-describedby="quickPreview">
+          <input id="quickInput" type="text" maxlength="260" enterkeyhint="done" placeholder="Pay rent friday 5pm every month #Bills, or dentist tue 3pm-4pm" aria-describedby="quickPreview">
           <button class="primary-button" type="submit">Add</button>
         </div>
         <p id="quickPreview" class="quick-preview" aria-live="polite"></p>
@@ -343,6 +343,14 @@
         <div><label for="itemDate" id="itemDateLabel">Date (optional)</label><input id="itemDate" type="date"></div>
         <div><label for="itemTime" id="itemTimeLabel">Time (optional)</label><input id="itemTime" type="time"></div>
       </div>
+      <div id="itemEventWrap">
+        <label class="check-line" for="itemEvent"><input id="itemEvent" type="checkbox"> <span>It happens at a set time, like an appointment, a class or a shift</span></label>
+        <div id="itemEndWrap" hidden>
+          <label for="itemEnd">Ends at</label><input id="itemEnd" type="time">
+          <p class="sync-hint">An event stays on its day in your plan and uses up that day’s time.</p>
+        </div>
+        <p id="itemClash" class="date-note clash" role="alert" hidden></p>
+      </div>
       <div id="itemRepeatWrap">
         <label for="itemRepeat">Repeats</label>
         <select id="itemRepeat">
@@ -353,9 +361,11 @@
       </div>
       <p id="itemCanvasDate" class="date-note" hidden><span id="itemCanvasText"></span> <button id="itemUseCanvas" class="link-button" type="button">Use the Canvas date</button></p>
       <p id="itemDateHint" class="sync-hint" hidden>Plans changed? Set the date you are really working to. If your instructor moves the deadline in Canvas, the new official date takes over the next time you add your Canvas file.</p>
+      <div id="itemEffortWrap">
       <label for="itemEffort">How long will it take?</label>
       <select id="itemEffort"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option><option value="300">5 hours</option><option value="360">6 hours</option><option value="480">8 hours</option><option value="other">Other…</option></select>
       <div id="itemEffortOtherWrap" hidden><label for="itemEffortOther">Minutes it will take</label><input id="itemEffortOther" type="number" inputmode="numeric" min="1" max="1440" placeholder="75"></div>
+      </div>
       <div id="itemTookWrap" hidden>
         <label for="itemTook">How long did it take?</label>
         <select id="itemTook"><option value="">Not recorded</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option><option value="300">5 hours</option><option value="360">6 hours</option><option value="480">8 hours</option><option value="other">Other…</option></select>
@@ -365,7 +375,7 @@
       <label for="itemNotes">Notes</label>
       <textarea id="itemNotes" rows="3" maxlength="2000" placeholder="Requirements, links, or your next step…"></textarea>
       <p id="itemError" class="sync-message" role="alert"></p>
-      <button class="primary-button wide" type="submit">Save</button>
+      <button id="itemSave" class="primary-button wide" type="submit">Save</button>
       <button id="itemRemove" class="quiet-button" type="button" hidden>Remove from list</button>
     </form>
   </dialog>

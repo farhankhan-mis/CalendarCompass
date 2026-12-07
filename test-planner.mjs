@@ -91,7 +91,7 @@ assert.equal(migrated.version, STATE_VERSION);
 assert.equal(migrated.tasks.length, 1, 'invalid records are dropped');
 assert.deepEqual(migrated.tasks[0], {
   uid: 'old', title: 'Essay', course: 'ENG', description: '', url: '',
-  due: '2026-12-10T05:00:00.000Z', section: 'canvas', source: '', canvasDue: '', repeat: '', updatedAt: LEGACY_TIMESTAMP, deleted: false
+  due: '2026-12-10T05:00:00.000Z', section: 'canvas', source: '', canvasDue: '', repeat: '', ends: '', updatedAt: LEGACY_TIMESTAMP, deleted: false
 });
 assert.deepEqual(migrated.meta, { old: { completed: true, effort: DEFAULT_EFFORT, notes: 'draft', actual: null, completedAt: null, pinned: false, updatedAt: LEGACY_TIMESTAMP } });
 assert.deepEqual(migrateState(migrated), migrated, 'migrating twice changes nothing');

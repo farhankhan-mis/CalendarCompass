@@ -86,14 +86,14 @@ const item = (fields, uid = 'life-1', now = '2026-12-01T10:00:00.000Z') => addIt
 {
   const NOW = at(2026, 12, 9, 10, 0); // a Wednesday
   const read = (text, lists = ['Bills', 'Car']) => { const r = parseQuickAdd(text, NOW, lists); return { ...r, due: r.due ? local(r.due) : null }; };
-  assert.deepEqual(read('pay rent friday 5pm every month #bills 30m'), { title: 'Pay rent', list: 'Bills', due: [2026, 12, 11, 17, 0], hasTime: true, repeat: 'monthly', minutes: 30 });
-  assert.deepEqual(read('Call dentist'), { title: 'Call dentist', list: '', due: null, hasTime: false, repeat: '', minutes: null });
+  assert.deepEqual(read('pay rent friday 5pm every month #bills 30m'), { title: 'Pay rent', list: 'Bills', due: [2026, 12, 11, 17, 0], ends: null, hasTime: true, repeat: 'monthly', minutes: 30 });
+  assert.deepEqual(read('Call dentist'), { title: 'Call dentist', list: '', due: null, ends: null, hasTime: false, repeat: '', minutes: null });
   assert.deepEqual(read('call mom tomorrow').due, [2026, 12, 10, 23, 59]);
-  assert.deepEqual(read('gym today at 6:30 pm for 1.5 hours'), { title: 'Gym', list: '', due: [2026, 12, 9, 18, 30], hasTime: true, repeat: '', minutes: 90 });
+  assert.deepEqual(read('gym today at 6:30 pm for 1.5 hours'), { title: 'Gym', list: '', due: [2026, 12, 9, 18, 30], ends: null, hasTime: true, repeat: '', minutes: 90 });
   assert.deepEqual(read('oil change wednesday').due, [2026, 12, 9, 23, 59], 'today counts as the coming Wednesday');
   assert.deepEqual(read('oil change next wednesday #car').due, [2026, 12, 16, 23, 59]);
   assert.deepEqual(read('report next monday').due, [2026, 12, 14, 23, 59]);
-  assert.deepEqual(read('trash every thursday 7am'), { title: 'Trash', list: '', due: [2026, 12, 10, 7, 0], hasTime: true, repeat: 'weekly', minutes: null });
+  assert.deepEqual(read('trash every thursday 7am'), { title: 'Trash', list: '', due: [2026, 12, 10, 7, 0], ends: null, hasTime: true, repeat: 'weekly', minutes: null });
   assert.deepEqual(read('renew passport jan 5').due, [2027, 1, 5, 23, 59], 'a day already gone this year means next year');
   assert.deepEqual(read('party Dec 20th 8pm').due, [2026, 12, 20, 20, 0]);
   assert.deepEqual(read('taxes 4/15').due, [2027, 4, 15, 23, 59]);

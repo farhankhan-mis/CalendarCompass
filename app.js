@@ -1,6 +1,6 @@
 import { parseIcs } from './ics-parser.js';
 import {
-  DAY_MS, addItem, addNextOccurrence, applyFocus, buildWeekPlan, changeDue, daysUntil, dropNextOccurrence, editItem, effortOf, finishedThisWeek, groupByWeek, hasDate,
+  DAY_MS, addItem, addNextOccurrence, applyFocus, buildWeekPlan, changeDue, daysUntil, dropNextOccurrence, eventMinutes, findClashes, isEvent, editItem, effortOf, finishedThisWeek, groupByWeek, hasDate,
   isPastDue, isPinned, learnFactors, listCalendars, listLists, mergeImport, migrateState, picksProgress, rankByPriority, safeUrl,
   removeList, renameList, repeatKind, setCalendarDeleted, setDeleted, updateMeta,
   weekProgress, isComplete as metaComplete, isOverdue as taskOverdue
@@ -13,7 +13,7 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '0.9.0';
+const APP_VERSION = '1.0.0';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -86,8 +86,25 @@ function courseColor(course) {
   const courses = [...new Set(state.tasks.map(t => t.course))].sort();
   return COLORS[courses.indexOf(course) % COLORS.length];
 }
+/** "3 – 4 PM", "10 AM – 1:30 PM": short, and without repeating AM or PM when both ends share it. */
+function rangeText(start, end) {
+  const clock = value => new Date(value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  const from = clock(start), to = clock(end), half = / ?(AM|PM)$/i;
+  return `${half.exec(from)?.[1] === half.exec(to)?.[1] ? from.replace(half, '') : from} – ${to}`;
+}
+/** The other events an open event overlaps, as a short note, or ''. */
+function clashNote(task) {
+  if (!isEvent(task) || task.deleted || isComplete(task)) return '';
+  const clashes = findClashes(state.tasks.filter(other => shown(other.section)), state.meta, task);
+  return clashes.length ? `Clashes with ${clashes[0].task.title}${clashes.length > 1 ? ` and ${clashes.length - 1} more` : ''}` : '';
+}
 function formatDue(task) {
   if (!hasDate(task)) return 'No date';
+  if (isEvent(task)) {
+    const days = daysUntil(task.due), range = rangeText(task.due, task.ends);
+    if (isPastDue(task.ends)) return days === 0 ? `Was today · ${range}` : `Was ${shortDay(task.due)} · ${range}`;
+    return `${days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : new Date(task.due).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · ${range}`;
+  }
   const d = new Date(task.due);
   const days = daysUntil(task.due);
   // An item given a date but no time is due by the end of that day: show the day alone.
@@ -332,14 +349,15 @@ function nextMoveHtml(open, scope, focused = false) {
   if (!next && focused) return `<div class="empty-state">${miniCompass()}<strong>Nothing open in this view.</strong><p>Choose Clear above to see everything again.</p></div>`;
   if (!next) return `<div class="empty-state">${miniCompass()}<strong>Nothing on the horizon.</strong><p>You’re caught up${scope === 'all' ? '' : ' in this section'}. Nicely done.</p></div>`;
   const url = safeUrl(next.url);
-  const reason = isOverdue(next) ? 'This is overdue, so it gets first priority.'
+  const reason = isEvent(next) ? (isOverdue(next) ? 'This has finished. Tick it off if it happened, or move it with the pencil.' : 'This happens at a set time, so the rest of the day is planned around it.')
+    : isOverdue(next) ? 'This is overdue, so it gets first priority.'
     : !hasDate(next) ? 'Nothing with a date is waiting, so this is a good one to clear.'
     : daysUntil(next.due) <= 1 ? 'The deadline is close—make progress on this first.'
     : 'This has the strongest mix of urgency and estimated effort.';
   return `
     <div class="course-pill" style="--course:${courseColor(next.course)}">${escapeHtml(next.course)}</div>
     <h3>${escapeHtml(next.title)}</h3>
-    <p class="due ${isOverdue(next) ? 'late' : ''}">${formatDue(next)} · about ${effort(next)} min</p>
+    <p class="due ${isOverdue(next) ? 'late' : ''}">${formatDue(next)} · ${isEvent(next) ? hours(eventMinutes(next)) : `about ${effort(next)} min`}</p>
     <p class="reason">${reason}</p>
     <div class="task-actions">
       ${url ? `<a class="secondary-button" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open in Canvas</a>` : ''}
@@ -354,10 +372,10 @@ function weekHtml(open, scope) {
   const dayName = (iso, index) => index === 0 ? 'Today' : index === 1 ? 'Tomorrow' : new Date(iso).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
   const days = plan.days.map((day, index) => {
     if (!day.items.length && index > 0) return '';
-    const rows = day.items.map(({ task, minutes, late }) =>
-      `<div class="plan-row"><span class="plan-dot" style="--course:${courseColor(task.course)}"></span><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.course)}${late ? ' · <span class="late">after its deadline</span>' : ''}</small></div><div class="row-tools">${pinHtml(task)}${moreHtml(task)}</div><b>${minutes} min</b></div>`
+    const rows = day.items.map(({ task, minutes, late, event }) =>
+      `<div class="plan-row ${event ? 'event-row' : ''}"><span class="plan-dot" style="--course:${courseColor(task.course)}"></span><div><strong>${escapeHtml(task.title)}</strong><small>${event ? `${rangeText(task.due, task.ends)} · ` : ''}${escapeHtml(task.course)}${late ? ' · <span class="late">after its deadline</span>' : ''}${clashNote(task) ? ` · <span class="late">${escapeHtml(clashNote(task))}</span>` : ''}</small></div><div class="row-tools">${pinHtml(task)}${moreHtml(task)}</div><b>${event ? hours(minutes) : `${minutes} min`}</b></div>`
     ).join('');
-    return `<h3>${dayName(day.date, index)}<span>${hours(day.planned)} of ${hours(day.capacity)}</span></h3>${rows || '<p class="plan-free">Nothing planned. Enjoy it, or get ahead.</p>'}`;
+    return `<h3>${dayName(day.date, index)}<span>${day.events ? `${hours(day.events)} at set times${day.planned > day.events ? ` · ${hours(day.planned - day.events)} work` : ''}` : `${hours(day.planned)} of ${hours(day.capacity)}`}</span></h3>${rows || '<p class="plan-free">Nothing planned. Enjoy it, or get ahead.</p>'}`;
   }).join('');
 
   let overload = '';
@@ -488,7 +506,7 @@ function renderList(section) {
       <div class="assignment-main" data-edit="${escapeHtml(task.uid)}" role="button" tabindex="0">
         <div class="course-label"><i style="--course:${courseColor(task.course)}"></i>${escapeHtml(task.course)}</div>
         <strong>${escapeHtml(task.title)}</strong>
-        <small>${effort(task)} min${isComplete(task) && state.meta[task.uid]?.actual ? ` · took ${state.meta[task.uid].actual} min` : ''}${state.meta[task.uid]?.notes ? ' · Notes added' : ''}${repeatKind(task) ? ` · Repeats ${repeatWords(repeatKind(task))}` : ''}${task.canvasDue && !task.deleted ? ` · <span class="changed">Date changed · Canvas says ${shortDay(task.canvasDue)}</span>` : ''}</small>
+        <small>${isEvent(task) ? `Event · ${hours(eventMinutes(task))}` : `${effort(task)} min`}${clashNote(task) ? ` · <span class="late">${escapeHtml(clashNote(task))}</span>` : ''}${isComplete(task) && state.meta[task.uid]?.actual ? ` · took ${state.meta[task.uid].actual} min` : ''}${state.meta[task.uid]?.notes ? ' · Notes added' : ''}${repeatKind(task) ? ` · Repeats ${repeatWords(repeatKind(task))}` : ''}${task.canvasDue && !task.deleted ? ` · <span class="changed">Date changed · Canvas says ${shortDay(task.canvasDue)}</span>` : ''}</small>
       </div>
       <div class="row-tools">${task.deleted ? '' : pinHtml(task) + editHtml(task)}${moreHtml(task)}</div>
       <div class="assignment-due ${!task.deleted && isOverdue(task) ? 'late' : ''}">${when(task)}</div>
@@ -641,7 +659,7 @@ function toggleComplete(uid, source) {
     }
     if (!calm()) navigator.vibrate?.(left ? 12 : [12, 60, 24]);
     toast(again ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} It comes round again ${longDay(again.due)}.` : left ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} ${left} to go.` : 'Everything is done. Enjoy the quiet.', uid);
-    if (prefs.askTime) askTime(uid);
+    if (prefs.askTime && !isEvent(state.tasks.find(task => task.uid === uid))) askTime(uid);
   } else {
     hideTimeCard();
     toast('Back on your list.');
@@ -751,6 +769,9 @@ function openItemDialog(uid = '', focus = '', preset = {}) {
   $('#itemLifeFields').hidden = canvas;
   $('#itemName').value = task ? task.title : '';
   $('#itemList').value = task && !canvas ? task.course : preset.list || '';
+  $('#itemEventWrap').hidden = canvas;
+  $('#itemEvent').checked = isEvent(task);
+  $('#itemEnd').value = isEvent(task) ? whenFields(task.ends, false).time : '';
   $('#itemRepeatWrap').hidden = canvas;
   $('#itemRepeat').value = task ? repeatKind(task) : '';
   $('#itemDateLabel').textContent = canvas ? 'Due date' : 'Date (optional)';
@@ -764,7 +785,8 @@ function openItemDialog(uid = '', focus = '', preset = {}) {
   if (task?.canvasDue) $('#itemCanvasText').textContent = `You changed this date. Canvas says ${longWhen(task.canvasDue)}.`;
   setMinutes('Effort', task ? effort(task) : 30);
   const done = Boolean(task) && !task.deleted && isComplete(task);
-  $('#itemTookWrap').hidden = !done;
+  $('#itemTookWrap').dataset.done = done ? '1' : '';
+  eventFields();
   setMinutes('Took', done ? entry?.actual ?? null : null);
   $('#itemNotes').value = entry?.notes || '';
   $('#itemRemove').hidden = !task;
@@ -774,6 +796,28 @@ function openItemDialog(uid = '', focus = '', preset = {}) {
   if (focus) $(`#item${focus}`).focus();
   else if (!canvas) $('#itemName').focus();
 }
+/** Shows the boxes that fit: an event has an end time and no estimate of its own. */
+function eventFields() {
+  const event = !$('#itemEventWrap').hidden && $('#itemEvent').checked;
+  const canvas = $('#itemEventWrap').hidden;
+  $('#itemEndWrap').hidden = !event;
+  $('#itemEffortWrap').hidden = event;
+  $('#itemTookWrap').hidden = event || !$('#itemTookWrap').dataset.done;
+  $('#itemDateLabel').textContent = canvas ? 'Due date' : event ? 'Date' : 'Date (optional)';
+  $('#itemTimeLabel').textContent = canvas ? 'Time' : event ? 'Starts at' : 'Time (optional)';
+  clearClash();
+}
+// A clash warning is shown once; saving again without changing the time goes ahead.
+let clashOk = '';
+function clearClash() {
+  clashOk = '';
+  $('#itemClash').hidden = true;
+  $('#itemSave').textContent = 'Save';
+}
+function clashText(clashes) {
+  const first = clashes[0];
+  return `${first.task.title} (${longDay(first.start)}, ${rangeText(first.start, first.end)})${clashes.length > 1 ? ` and ${clashes.length - 1} more` : ''}`;
+}
 function saveItem() {
   const fail = text => { $('#itemError').textContent = text; };
   let uid = $('#itemUid').value;
@@ -782,8 +826,30 @@ function saveItem() {
   const date = $('#itemDate').value, time = $('#itemTime').value;
   if (time && !date) return fail('Choose a date as well, or clear the time.');
   if (canvas && !date) return fail('An assignment needs a due date.');
-  const minutes = readMinutes('Effort', 1440);
+  const event = !canvas && $('#itemEvent').checked, endTime = $('#itemEnd').value;
+  if (event && (!date || !time)) return fail('An event needs a date and a start time.');
+  if (event && !endTime) return fail('Choose when it ends.');
+  const starts = date ? new Date(`${date}T${time || '23:59'}`) : null;
+  let ends = null;
+  if (event) {
+    // An end at or before the start is the next day: a night shift.
+    ends = new Date(`${date}T${endTime}`);
+    if (ends <= starts) ends.setDate(ends.getDate() + 1);
+  }
+  const minutes = event ? Math.min(1440, Math.round((ends - starts) / 60000)) : readMinutes('Effort', 1440);
   if (!minutes) return fail('Enter how long it will take in minutes, up to 24 hours (1440).');
+  if (event) {
+    const repeat = $('#itemRepeat').value, key = `${date}T${time}-${endTime}-${repeat}`;
+    const clashes = findClashes(state.tasks.filter(other => shown(other.section)), state.meta, { uid: uid || 'new', section: 'life', due: starts.toISOString(), ends: ends.toISOString(), repeat }, { ahead: true });
+    if (clashes.length && clashOk !== key) {
+      clashOk = key;
+      $('#itemClash').textContent = `This overlaps ${clashText(clashes)}. Change the time, or choose Save anyway.`;
+      $('#itemClash').hidden = false;
+      $('#itemSave').textContent = 'Save anyway';
+      $('#itemError').textContent = '';
+      return;
+    }
+  }
   const done = Boolean(task) && !task.deleted && isComplete(task);
   const took = done ? readMinutes('Took', 6000) : null;
   if (Number.isNaN(took)) return fail('Enter how long it took in minutes, or choose Not recorded.');
@@ -797,7 +863,7 @@ function saveItem() {
         state.tasks = changeDue(state.tasks, uid, official && official.date === date && official.time === time ? task.canvasDue : due);
       }
     } else {
-      const fields = { title: $('#itemName').value, list: $('#itemList').value, due, repeat: $('#itemRepeat').value };
+      const fields = { title: $('#itemName').value, list: $('#itemList').value, due, repeat: $('#itemRepeat').value, ends };
       if (task) state.tasks = editItem(state.tasks, uid, fields);
       else {
         uid = `life-${crypto.randomUUID()}`;
@@ -834,19 +900,20 @@ function quickParts(read) {
   const due = read.due;
   return [
     due ? due.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', ...(due.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }) : 'no date',
-    due && read.hasTime ? due.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '',
+    read.ends ? rangeText(due, read.ends) : due && read.hasTime ? due.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '',
     repeatWords(read.repeat),
     quickList(read) ? `in ${quickList(read)}` : '',
-    read.minutes ? `${read.minutes} min` : ''
+    read.minutes && !read.ends ? `${read.minutes} min` : ''
   ].filter(Boolean);
 }
+const quickClashes = read => (read.ends ? findClashes(state.tasks.filter(other => shown(other.section)), state.meta, { uid: 'new', section: 'life', due: read.due.toISOString(), ends: read.ends.toISOString(), repeat: read.repeat }, { ahead: true }) : []);
 function quickPreview() {
   const el = $('#quickPreview');
   el.classList.remove('error');
   if (!$('#quickInput').value.trim()) { el.textContent = 'After the name you can add a day, a time, “every week”, #List or 30m. This line shows what was understood.'; return; }
   const read = quickRead();
   el.innerHTML = read.title
-    ? `<strong>${escapeHtml(read.title)}</strong>${quickParts(read).map(part => ` · ${escapeHtml(part)}`).join('')}`
+    ? `<strong>${escapeHtml(read.title)}</strong>${quickParts(read).map(part => ` · ${escapeHtml(part)}`).join('')}${quickClashes(read).length ? `<br><span class="late">Overlaps ${escapeHtml(clashText(quickClashes(read)))}. You can still add it.</span>` : ''}`
     : 'Give it a name as well.';
 }
 function quickAdd() {
@@ -854,14 +921,15 @@ function quickAdd() {
   const fail = text => { el.textContent = text; el.classList.add('error'); $('#quickInput').focus(); };
   if (!read.title) return fail('Give it a name first.');
   const uid = `life-${crypto.randomUUID()}`;
-  try { state.tasks = addItem(state.tasks, { title: read.title, list: quickList(read), due: read.due, repeat: read.repeat }, uid).tasks; }
+  try { state.tasks = addItem(state.tasks, { title: read.title, list: quickList(read), due: read.due, repeat: read.repeat, ends: read.ends }, uid).tasks; }
   catch (error) { return fail(error.message); }
-  updateMeta(state.meta, uid, { effort: read.minutes ?? 30 });
+  updateMeta(state.meta, uid, { effort: read.ends ? Math.min(1440, Math.round((read.ends - read.due) / 60000)) : read.minutes ?? 30 });
+  const summary = quickParts(read).join(' · ');
   saveState();
   $('#quickInput').value = '';
   quickPreview();
   render();
-  toast(`Added: ${read.title} · ${quickParts(read).join(' · ')}.`);
+  toast(`Added: ${read.title} · ${summary}.`);
   $('#quickInput').focus();
 }
 
@@ -980,7 +1048,7 @@ function menuAction(act, uid) {
     toast(`Back to the Canvas date: ${longWhen(official)}.`);
   } else if (act === 'duplicate') {
     const copy = `life-${crypto.randomUUID()}`;
-    state.tasks = addItem(state.tasks, { title: `${task.title.slice(0, 190)} (copy)`, list: task.course, due: hasDate(task) ? new Date(task.due) : null, repeat: repeatKind(task) }, copy).tasks;
+    state.tasks = addItem(state.tasks, { title: `${task.title.slice(0, 190)} (copy)`, list: task.course, due: hasDate(task) ? new Date(task.due) : null, repeat: repeatKind(task), ends: task.ends || null }, copy).tasks;
     updateMeta(state.meta, copy, { effort: effort(task), notes: state.meta[uid]?.notes || '' });
     saveState();
     render();
@@ -1000,6 +1068,7 @@ const TOUR = [
   { at: 'canvas', needs: 'canvas', help: ['canvas'], title: 'Canvas: plan by class', text: 'The Plan page works like the Overview, for schoolwork only. The buttons under the compass are your classes: tap one or more to plan just those. Under Courses, tap a class to open everything it has set.' },
   { at: 'canvas/assignments', needs: 'canvas', help: ['canvas'], title: 'Canvas: every assignment', text: 'Assignments sit under headings: Overdue, Due this week, then each week after. Tick the circle when something is done. The pencil beside an assignment changes its date, how long it will take, how long it took, and its notes. The three dots hold everything else, such as removing it. The class chooser and the search box narrow the list.' },
   { at: 'life', needs: 'life', help: ['life'], title: 'Life: add anything', text: 'Type it into Quick add in plain words, such as “pay rent friday 5pm every month #Bills”. The line underneath shows what was understood before you add it. Prefer a form? Choose “Add item”. Life Compass has its own compass and plan, and the buttons under the compass are your lists.' },
+  { at: 'life', needs: 'life', help: ['life'], title: 'Life: events at a set time', text: 'Some things happen at a set time: an appointment, a class, a shift. Give one a time range, such as “dentist tuesday 3pm-4pm”, or tick “It happens at a set time” in the form. An event stays on its day, uses up that day’s time in your plan, and the app warns you when two overlap.' },
   { at: 'life/items', needs: 'life', help: ['life'], title: 'Life: your items', text: 'Everything you have added, under the same week headings. Items without a date wait here under “No date” and are not put into the weekly plan. The pencil beside an item changes its name, list, date and how long it will take. The three dots can move, duplicate or remove it. Something that repeats comes back on its next date when you tick it off. “Manage lists” renames, merges or deletes a list.' },
   { at: 'overview', help: ['overview', 'canvas', 'life'], title: 'Ticked the wrong thing?', text: 'Choose Undo on the message that appears. If the message has gone, every plan has a “Finished this week” list with a Put back button. Older finished work is on the Assignments or Items page, under Finished: tap its green tick.' },
   { at: 'insights', help: ['insights'], title: 'Insights: how it is going', text: 'See what you finished each week, how often you were on time, and where your hours go. When you tick something off, the app asks how long it took. You can also set or correct that later with the pencil. Either way, future plans adjust to how long things really take you.' },
@@ -1187,6 +1256,8 @@ $('#itemUseCanvas').addEventListener('click', () => {
   $('#itemUseCanvas').hidden = true;
   $('#itemDate').focus();
 });
+$('#itemEvent').addEventListener('change', () => { eventFields(); if ($('#itemEvent').checked) $('#itemTime').focus(); });
+for (const id of ['itemDate', 'itemTime', 'itemEnd', 'itemRepeat']) $(`#${id}`).addEventListener('input', clearClash);
 $('#quickInput').addEventListener('input', quickPreview);
 $('#quickForm').addEventListener('submit', e => { e.preventDefault(); quickAdd(); });
 $('#manageLists').addEventListener('click', () => { listsMode = null; renderLists(); $('#listsDialog').showModal(); });

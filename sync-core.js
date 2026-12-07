@@ -10,12 +10,12 @@
 
 import { DEFAULT_EFFORT, safeUrl } from './planner.js';
 
-export const TASK_COLUMNS = ['uid', 'title', 'course', 'url', 'due', 'deleted', 'source', 'section', 'canvas_due', 'repeats', 'updated_at', 'synced_at'];
+export const TASK_COLUMNS = ['uid', 'title', 'course', 'url', 'due', 'deleted', 'source', 'section', 'canvas_due', 'repeats', 'ends_at', 'updated_at', 'synced_at'];
 // Older databases lack the newer columns. Each step down drops the most recent one:
-// without supabase/009 (repeats), without supabase/008 (canvas_due), then without supabase/006 (section),
+// without supabase/010 (ends_at), without supabase/009 (repeats), without supabase/008 (canvas_due), then without supabase/006 (section),
 // then also without supabase/004 (source).
 const without = (...names) => TASK_COLUMNS.filter(column => !names.includes(column));
-const TASK_TIERS = [TASK_COLUMNS, without('repeats'), without('repeats', 'canvas_due'), without('repeats', 'canvas_due', 'section'), without('repeats', 'canvas_due', 'section', 'source')];
+const TASK_TIERS = [[], ['ends_at'], ['ends_at', 'repeats'], ['ends_at', 'repeats', 'canvas_due'], ['ends_at', 'repeats', 'canvas_due', 'section'], ['ends_at', 'repeats', 'canvas_due', 'section', 'source']].map(names => without(...names));
 const REPEAT_FORM = /^(daily|weekly|biweekly|monthly|yearly)(:\d{1,2})?$/;
 export const META_COLUMNS = ['uid', 'completed', 'effort', 'notes', 'actual_minutes', 'completed_at', 'pinned', 'updated_at', 'synced_at'];
 // Each step down drops the most recent addition: without supabase/007 (pinned),
@@ -32,7 +32,7 @@ const PUSH_CHUNK = 200;
 const OVERLAP_MS = 60000;
 
 export function emptySyncState() {
-  return { userId: null, cursors: { tasks: null, task_meta: null }, known: { tasks: {}, task_meta: {} }, lastSyncedAt: null, waitingPins: [], waitingDates: [], waitingRepeats: [] };
+  return { userId: null, cursors: { tasks: null, task_meta: null }, known: { tasks: {}, task_meta: {} }, lastSyncedAt: null, waitingPins: [], waitingDates: [], waitingRepeats: [], waitingEvents: [] };
 }
 
 /** Accepts anything read from storage and returns a valid sync state. */
@@ -47,7 +47,8 @@ export function normalizeSyncState(raw) {
     lastSyncedAt: raw.lastSyncedAt || null,
     waitingPins: Array.isArray(raw.waitingPins) ? raw.waitingPins.filter(uid => typeof uid === 'string') : [],
     waitingDates: Array.isArray(raw.waitingDates) ? raw.waitingDates.filter(uid => typeof uid === 'string') : [],
-    waitingRepeats: Array.isArray(raw.waitingRepeats) ? raw.waitingRepeats.filter(uid => typeof uid === 'string') : []
+    waitingRepeats: Array.isArray(raw.waitingRepeats) ? raw.waitingRepeats.filter(uid => typeof uid === 'string') : [],
+    waitingEvents: Array.isArray(raw.waitingEvents) ? raw.waitingEvents.filter(uid => typeof uid === 'string') : []
   };
 }
 
@@ -61,7 +62,8 @@ export function taskToRow(task) {
     uid: task.uid, title: clamp(task.title, 500), course: clamp(task.course, 200), url: clamp(task.url, 2000),
     due: task.due, deleted: Boolean(task.deleted), source: clamp(task.source, 64),
     section: task.section === 'life' ? 'life' : 'canvas', canvas_due: task.canvasDue || null,
-    repeats: task.section === 'life' && REPEAT_FORM.test(task.repeat || '') ? task.repeat : '', updated_at: task.updatedAt
+    repeats: task.section === 'life' && REPEAT_FORM.test(task.repeat || '') ? task.repeat : '',
+    ends_at: task.section === 'life' && task.ends ? task.ends : null, updated_at: task.updatedAt
   };
 }
 export function metaToRow(uid, entry) {
@@ -76,6 +78,8 @@ export function metaToRow(uid, entry) {
 }
 
 function rowToTask(row, local) {
+  // An end time only makes sense after the start, whichever copy it comes from.
+  const ends = 'ends_at' in row ? (valid(row.ends_at) ? iso(row.ends_at) : '') : (local?.ends || '');
   return {
     uid: row.uid, title: String(row.title || 'Untitled assignment'), course: String(row.course || 'Canvas'),
     description: local?.description || '', url: safeUrl(row.url), due: iso(row.due),
@@ -85,6 +89,7 @@ function rowToTask(row, local) {
     source: typeof row.source === 'string' ? row.source : (local?.source || ''),
     canvasDue: 'canvas_due' in row ? (valid(row.canvas_due) ? iso(row.canvas_due) : '') : (local?.canvasDue || ''),
     repeat: 'repeats' in row ? (REPEAT_FORM.test(row.repeats || '') ? row.repeats : '') : (local?.repeat || ''),
+    ends: ends && Date.parse(ends) > Date.parse(row.due) ? ends : '',
     updatedAt: iso(row.updated_at), deleted: Boolean(row.deleted)
   };
 }
@@ -184,8 +189,8 @@ export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 
   // Dates changed while the database could not record "this date was changed" were
   // remembered. Stamp them as changed before the full columns are tried, so this
   // device's copy (the only one that knows) is the one that is sent.
-  if (sync.taskTier === 0 && (sync.waitingDates?.length || sync.waitingRepeats?.length)) {
-    const waiting = new Set([...(sync.waitingDates || []), ...(sync.waitingRepeats || [])]);
+  if (sync.taskTier === 0 && (sync.waitingDates?.length || sync.waitingRepeats?.length || sync.waitingEvents?.length)) {
+    const waiting = new Set([...(sync.waitingDates || []), ...(sync.waitingRepeats || []), ...(sync.waitingEvents || [])]);
     state.tasks = state.tasks.map(task => (waiting.has(task.uid) ? { ...task, updatedAt: later(task) } : task));
   }
   for (;;) {
@@ -198,6 +203,7 @@ export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 
   const columns = TASK_TIERS[sync.taskTier];
   if (columns.includes('canvas_due')) sync.waitingDates = [];
   if (columns.includes('repeats')) sync.waitingRepeats = [];
+  if (columns.includes('ends_at')) sync.waitingEvents = [];
   const applyMeta = rows => { report.pulled += applyRemoteMeta(state, sync, rows); };
   sync.metaTier ||= 0;
   // Pins made while the database could not hold them were remembered. Whenever the full
@@ -233,6 +239,11 @@ export async function runSync(state, sync, api, report = { pulled: 0, pushed: 0 
   if (!columns.includes('repeats')) {
     sync.waitingRepeats = [...new Set([...(sync.waitingRepeats || []), ...pending.tasks.filter(row => row.repeats).map(row => row.uid)])];
     for (const row of pending.tasks) delete row.repeats;
+  }
+  // And for "this is an event": it travels as a task due at its start until the end time can follow.
+  if (!columns.includes('ends_at')) {
+    sync.waitingEvents = [...new Set([...(sync.waitingEvents || []), ...pending.tasks.filter(row => row.ends_at).map(row => row.uid)])];
+    for (const row of pending.tasks) delete row.ends_at;
   }
   // A database that cannot record pins yet: everything else about a pinned item is sent,
   // and the item is remembered so its pin follows once the database is updated.

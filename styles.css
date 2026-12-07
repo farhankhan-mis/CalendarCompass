@@ -552,3 +552,10 @@ button.course-row:hover .row-go { color: var(--ink); transform: translateX(3px);
 .list-row.editing label { margin-top: 10px; }
 .list-row.editing > label:first-child { margin-top: 0; }
 .list-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+/* --- Events (1.0) --- */
+.check-line { display: flex !important; align-items: flex-start; gap: 10px; margin-top: 18px; color: var(--ink) !important; font: 15px/1.4 var(--sans) !important; letter-spacing: 0 !important; text-transform: none !important; cursor: pointer; }
+.check-line input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; padding: 0; accent-color: var(--ink); }
+.date-note.clash { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.event-row .plan-dot { border-radius: 2px; }
+.quick-preview .late, .assignment-main .late { color: var(--accent); }
