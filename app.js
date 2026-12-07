@@ -16,7 +16,7 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home', 'calendar'], canvas: ['plan', 'calendar', 'assignments', 'calendars'], life: ['plan', 'calendar', 'items', 'import'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -234,7 +234,7 @@ function tabSweep(side) {
   sweep.className = `tab-sweep ${side}`;
   sweep.setAttribute('aria-hidden', 'true');
   document.body.append(sweep);
-  setTimeout(() => sweep.remove(), 800);
+  setTimeout(() => sweep.remove(), 1200);
   const rose = document.querySelector('.chart-rose-wrap');
   if (rose) { rose.classList.remove('kick-left', 'kick-right'); void rose.offsetWidth; rose.classList.add(`kick-${side}`); }
 }
