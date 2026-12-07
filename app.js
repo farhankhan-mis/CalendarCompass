@@ -1,10 +1,11 @@
 import { parseIcs } from './ics-parser.js';
 import {
-  DAY_MS, addItem, applyFocus, buildWeekPlan, changeDue, daysUntil, editItem, effortOf, finishedThisWeek, groupByWeek, hasDate,
-  isPastDue, isPinned, learnFactors, listCalendars, mergeImport, migrateState, picksProgress, rankByPriority, safeUrl,
-  setCalendarDeleted, setDeleted, updateMeta,
+  DAY_MS, addItem, addNextOccurrence, applyFocus, buildWeekPlan, changeDue, daysUntil, dropNextOccurrence, editItem, effortOf, finishedThisWeek, groupByWeek, hasDate,
+  isPastDue, isPinned, learnFactors, listCalendars, listLists, mergeImport, migrateState, picksProgress, rankByPriority, safeUrl,
+  removeList, renameList, repeatKind, setCalendarDeleted, setDeleted, updateMeta,
   weekProgress, isComplete as metaComplete, isOverdue as taskOverdue
 } from './planner.js';
+import { parseQuickAdd, repeatWords } from './quickadd.js';
 import { miniCompass, repairCompass, setRepair } from './compass.js';
 import { initSync } from './sync-ui.js';
 import { courseTime, estimateAccuracy, finished, onTimeRate, streak, weeklyCompletions } from './insights.js';
@@ -12,7 +13,7 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '0.8.3';
+const APP_VERSION = '0.9.0';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -113,6 +114,7 @@ const EDIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L
 const MORE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>';
 const editHtml = task => `<button class="pin-button edit-button" type="button" data-edit="${escapeHtml(task.uid)}" aria-label="Edit ${escapeHtml(task.title)}" title="Edit date, time needed and notes">${EDIT_ICON}</button>`;
 const moreHtml = task => `<button class="pin-button more-button" type="button" data-menu="${escapeHtml(task.uid)}" aria-haspopup="menu" aria-expanded="false" aria-label="More options for ${escapeHtml(task.title)}" title="More options">${MORE_ICON}</button>`;
+const longDay = iso => new Date(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 const longWhen = iso => new Date(iso).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 /** What a plan's focus buttons stand for: the two sections on the Overview, classes or lists elsewhere. */
 const groupOf = scope => task => (scope === 'all' ? task.section : task.course);
@@ -486,7 +488,7 @@ function renderList(section) {
       <div class="assignment-main" data-edit="${escapeHtml(task.uid)}" role="button" tabindex="0">
         <div class="course-label"><i style="--course:${courseColor(task.course)}"></i>${escapeHtml(task.course)}</div>
         <strong>${escapeHtml(task.title)}</strong>
-        <small>${effort(task)} min${isComplete(task) && state.meta[task.uid]?.actual ? ` · took ${state.meta[task.uid].actual} min` : ''}${state.meta[task.uid]?.notes ? ' · Notes added' : ''}${task.canvasDue && !task.deleted ? ` · <span class="changed">Date changed · Canvas says ${shortDay(task.canvasDue)}</span>` : ''}</small>
+        <small>${effort(task)} min${isComplete(task) && state.meta[task.uid]?.actual ? ` · took ${state.meta[task.uid].actual} min` : ''}${state.meta[task.uid]?.notes ? ' · Notes added' : ''}${repeatKind(task) ? ` · Repeats ${repeatWords(repeatKind(task))}` : ''}${task.canvasDue && !task.deleted ? ` · <span class="changed">Date changed · Canvas says ${shortDay(task.canvasDue)}</span>` : ''}</small>
       </div>
       <div class="row-tools">${task.deleted ? '' : pinHtml(task) + editHtml(task)}${moreHtml(task)}</div>
       <div class="assignment-due ${!task.deleted && isOverdue(task) ? 'late' : ''}">${when(task)}</div>
@@ -614,6 +616,10 @@ let renderTimer;
 function toggleComplete(uid, source) {
   const done = !metaComplete(state.meta, uid);
   updateMeta(state.meta, uid, { completed: done });
+  // Something that repeats comes round again; taking the tick back takes that copy away.
+  let again = null;
+  if (done) ({ tasks: state.tasks, next: again } = addNextOccurrence(state.tasks, state.meta, uid));
+  else state.tasks = dropNextOccurrence(state.tasks, state.meta, uid);
   saveState();
 
   // Show the result on the spot, then redraw the lists once the animation has played.
@@ -634,7 +640,7 @@ function toggleComplete(uid, source) {
       setTimeout(() => burst(innerWidth * 0.7, innerHeight * 0.3, 22), 320);
     }
     if (!calm()) navigator.vibrate?.(left ? 12 : [12, 60, 24]);
-    toast(left ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} ${left} to go.` : 'Everything is done. Enjoy the quiet.', uid);
+    toast(again ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} It comes round again ${longDay(again.due)}.` : left ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} ${left} to go.` : 'Everything is done. Enjoy the quiet.', uid);
     if (prefs.askTime) askTime(uid);
   } else {
     hideTimeCard();
@@ -732,7 +738,7 @@ function readMinutes(name, max) {
   const minutes = Math.round(Number(select.value === 'other' ? $(`#item${name}Other`).value : select.value));
   return minutes >= 1 && minutes <= max ? minutes : NaN;
 }
-function openItemDialog(uid = '', focus = '') {
+function openItemDialog(uid = '', focus = '', preset = {}) {
   const task = uid ? state.tasks.find(t => t.uid === uid) : null;
   if (uid && !task) return;
   closeMenu();
@@ -744,7 +750,9 @@ function openItemDialog(uid = '', focus = '') {
   $('#itemTitle').textContent = canvas ? task.title : task ? 'Change this item' : 'Add an item';
   $('#itemLifeFields').hidden = canvas;
   $('#itemName').value = task ? task.title : '';
-  $('#itemList').value = task && !canvas ? task.course : '';
+  $('#itemList').value = task && !canvas ? task.course : preset.list || '';
+  $('#itemRepeatWrap').hidden = canvas;
+  $('#itemRepeat').value = task ? repeatKind(task) : '';
   $('#itemDateLabel').textContent = canvas ? 'Due date' : 'Date (optional)';
   $('#itemTimeLabel').textContent = canvas ? 'Time' : 'Time (optional)';
   $('#itemDate').value = when.date;
@@ -789,7 +797,7 @@ function saveItem() {
         state.tasks = changeDue(state.tasks, uid, official && official.date === date && official.time === time ? task.canvasDue : due);
       }
     } else {
-      const fields = { title: $('#itemName').value, list: $('#itemList').value, due };
+      const fields = { title: $('#itemName').value, list: $('#itemList').value, due, repeat: $('#itemRepeat').value };
       if (task) state.tasks = editItem(state.tasks, uid, fields);
       else {
         uid = `life-${crypto.randomUUID()}`;
@@ -816,6 +824,101 @@ function toggleRemoved(uid) {
   saveState();
   render();
   toast(removing ? 'Removed. To bring it back, set the filter on the list page to Removed.' : 'Back on your list.');
+}
+
+// --- Quick add: one typed line becomes a Life item ---------------------------------------
+const quickRead = () => parseQuickAdd($('#quickInput').value, new Date(), listLists(state.tasks, state.meta).map(list => list.name));
+// On the Items page with one list showing, new things go into that list unless the line says otherwise.
+const quickList = read => read.list || (currentRoute().page === 'items' ? listGroup.life : '');
+function quickParts(read) {
+  const due = read.due;
+  return [
+    due ? due.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', ...(due.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }) : 'no date',
+    due && read.hasTime ? due.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '',
+    repeatWords(read.repeat),
+    quickList(read) ? `in ${quickList(read)}` : '',
+    read.minutes ? `${read.minutes} min` : ''
+  ].filter(Boolean);
+}
+function quickPreview() {
+  const el = $('#quickPreview');
+  el.classList.remove('error');
+  if (!$('#quickInput').value.trim()) { el.textContent = 'After the name you can add a day, a time, “every week”, #List or 30m. This line shows what was understood.'; return; }
+  const read = quickRead();
+  el.innerHTML = read.title
+    ? `<strong>${escapeHtml(read.title)}</strong>${quickParts(read).map(part => ` · ${escapeHtml(part)}`).join('')}`
+    : 'Give it a name as well.';
+}
+function quickAdd() {
+  const read = quickRead(), el = $('#quickPreview');
+  const fail = text => { el.textContent = text; el.classList.add('error'); $('#quickInput').focus(); };
+  if (!read.title) return fail('Give it a name first.');
+  const uid = `life-${crypto.randomUUID()}`;
+  try { state.tasks = addItem(state.tasks, { title: read.title, list: quickList(read), due: read.due, repeat: read.repeat }, uid).tasks; }
+  catch (error) { return fail(error.message); }
+  updateMeta(state.meta, uid, { effort: read.minutes ?? 30 });
+  saveState();
+  $('#quickInput').value = '';
+  quickPreview();
+  render();
+  toast(`Added: ${read.title} · ${quickParts(read).join(' · ')}.`);
+  $('#quickInput').focus();
+}
+
+// --- Managing Life lists -------------------------------------------------------------------
+let listsMode = null; // { name, action: 'rename' | 'delete' }: the list being changed
+function renderLists() {
+  const lists = listLists(state.tasks, state.meta);
+  $('#listsError').textContent = '';
+  $('#listsBody').innerHTML = lists.length ? lists.map(list => {
+    const name = escapeHtml(list.name);
+    if (listsMode?.name === list.name && listsMode.action === 'rename') {
+      return `<form class="list-row editing" data-list="${name}"><label>New name for ${name}<input type="text" maxlength="60" value="${name}" autocomplete="off"></label><div class="list-actions"><button class="primary-button small" type="submit">Save</button><button class="secondary-button small" type="button" data-list-cancel>Cancel</button></div></form>`;
+    }
+    if (listsMode?.name === list.name && listsMode.action === 'delete') {
+      const others = lists.filter(other => other !== list);
+      return `<div class="list-row editing" data-list="${name}"><p><strong>Delete ${name}?</strong> It has ${plural(list.total, 'item')}.</p>
+        ${others.length ? `<label>Move ${list.total === 1 ? 'it' : 'them'} to<select>${others.map(other => `<option>${escapeHtml(other.name)}</option>`).join('')}</select></label>` : ''}
+        <div class="list-actions">${others.length ? '<button class="primary-button small" type="button" data-list-move>Move</button>' : ''}<button class="secondary-button small danger" type="button" data-list-remove>Remove the ${list.total === 1 ? 'item' : 'items'}</button><button class="secondary-button small" type="button" data-list-cancel>Cancel</button></div></div>`;
+    }
+    return `<div class="list-row" data-list="${name}"><span class="plan-dot" style="--course:${courseColor(list.name)}"></span><div><strong>${name}</strong><small>${plural(list.total, 'item')} · ${list.open} open</small></div><button class="secondary-button small" type="button" data-list-rename aria-label="Rename ${name}">Rename</button><button class="secondary-button small" type="button" data-list-delete aria-label="Delete ${name}">Delete</button></div>`;
+  }).join('') : '<p class="view-copy">No lists yet. Add an item and give it a list.</p>';
+}
+/** Rename, or move everything into another list: the same thing underneath. */
+function moveList(from, to) {
+  let result;
+  try { result = renameList(state.tasks, from, to); }
+  catch (error) { $('#listsError').textContent = error.message; return; }
+  state.tasks = result.tasks;
+  // Anything pointing at the old name follows it.
+  if (listGroup.life === from) listGroup.life = result.name;
+  prefs.focus.life.groups = [...new Set(prefs.focus.life.groups.map(name => (name === from ? result.name : name)))];
+  savePrefs();
+  saveState();
+  listsMode = null;
+  render();
+  renderLists();
+  toast(result.moved ? `${plural(result.moved, 'item')} now in ${result.name}.` : 'Nothing changed.');
+}
+function listsClick(e) {
+  const row = e.target.closest('[data-list]');
+  if (!row) return;
+  const name = row.dataset.list;
+  if (e.target.closest('[data-list-rename]')) listsMode = { name, action: 'rename' };
+  else if (e.target.closest('[data-list-delete]')) listsMode = { name, action: 'delete' };
+  else if (e.target.closest('[data-list-cancel]')) listsMode = null;
+  else if (e.target.closest('[data-list-move]')) { moveList(name, row.querySelector('select').value); return; }
+  else if (e.target.closest('[data-list-remove]')) {
+    const removed = removeList(state.tasks, name);
+    saveState();
+    listsMode = null;
+    render();
+    renderLists();
+    toast(`Removed ${plural(removed, 'item')}. To bring one back, set the filter on the Items page to Removed.`);
+    return;
+  } else return;
+  renderLists();
+  $('#listsBody').querySelector('.editing input, .editing select, .editing button')?.focus();
 }
 
 // --- The three-dots menu ----------------------------------------------------------------
@@ -877,7 +980,7 @@ function menuAction(act, uid) {
     toast(`Back to the Canvas date: ${longWhen(official)}.`);
   } else if (act === 'duplicate') {
     const copy = `life-${crypto.randomUUID()}`;
-    state.tasks = addItem(state.tasks, { title: `${task.title.slice(0, 190)} (copy)`, list: task.course, due: hasDate(task) ? new Date(task.due) : null }, copy).tasks;
+    state.tasks = addItem(state.tasks, { title: `${task.title.slice(0, 190)} (copy)`, list: task.course, due: hasDate(task) ? new Date(task.due) : null, repeat: repeatKind(task) }, copy).tasks;
     updateMeta(state.meta, copy, { effort: effort(task), notes: state.meta[uid]?.notes || '' });
     saveState();
     render();
@@ -896,8 +999,8 @@ const TOUR = [
   { at: 'canvas/calendars', needs: 'canvas', help: ['canvas'], title: 'Canvas: bring in your schoolwork', text: 'In Canvas, open Calendar, choose Calendar Feed, and download the .ics file. Then choose that file here, under Canvas, Calendars. Add it again whenever new work is posted; nothing is duplicated. Added the wrong file? Remove it on this same page.' },
   { at: 'canvas', needs: 'canvas', help: ['canvas'], title: 'Canvas: plan by class', text: 'The Plan page works like the Overview, for schoolwork only. The buttons under the compass are your classes: tap one or more to plan just those. Under Courses, tap a class to open everything it has set.' },
   { at: 'canvas/assignments', needs: 'canvas', help: ['canvas'], title: 'Canvas: every assignment', text: 'Assignments sit under headings: Overdue, Due this week, then each week after. Tick the circle when something is done. The pencil beside an assignment changes its date, how long it will take, how long it took, and its notes. The three dots hold everything else, such as removing it. The class chooser and the search box narrow the list.' },
-  { at: 'life', needs: 'life', help: ['life'], title: 'Life: add anything', text: 'Choose “Add item”. Give it a name, a list such as Home, Car or Bills, and a date and time if it has one. Life Compass has its own compass and plan, and the buttons under the compass are your lists.' },
-  { at: 'life/items', needs: 'life', help: ['life'], title: 'Life: your items', text: 'Everything you have added, under the same week headings. Items without a date wait here under “No date” and are not put into the weekly plan. The pencil beside an item changes its name, list, date and how long it will take. The three dots can move, duplicate or remove it.' },
+  { at: 'life', needs: 'life', help: ['life'], title: 'Life: add anything', text: 'Type it into Quick add in plain words, such as “pay rent friday 5pm every month #Bills”. The line underneath shows what was understood before you add it. Prefer a form? Choose “Add item”. Life Compass has its own compass and plan, and the buttons under the compass are your lists.' },
+  { at: 'life/items', needs: 'life', help: ['life'], title: 'Life: your items', text: 'Everything you have added, under the same week headings. Items without a date wait here under “No date” and are not put into the weekly plan. The pencil beside an item changes its name, list, date and how long it will take. The three dots can move, duplicate or remove it. Something that repeats comes back on its next date when you tick it off. “Manage lists” renames, merges or deletes a list.' },
   { at: 'overview', help: ['overview', 'canvas', 'life'], title: 'Ticked the wrong thing?', text: 'Choose Undo on the message that appears. If the message has gone, every plan has a “Finished this week” list with a Put back button. Older finished work is on the Assignments or Items page, under Finished: tap its green tick.' },
   { at: 'insights', help: ['insights'], title: 'Insights: how it is going', text: 'See what you finished each week, how often you were on time, and where your hours go. When you tick something off, the app asks how long it took. You can also set or correct that later with the pencil. Either way, future plans adjust to how long things really take you.' },
   { at: 'settings', help: ['settings'], title: 'Settings: sync and account', text: 'Choose “Sync devices” to make a free account and see the same lists on your phone and computer. Your password, two-step sign-in and signing out are all in there. Without an account, everything simply stays on this device.' },
@@ -1033,6 +1136,8 @@ document.addEventListener('click', e => {
   const took = e.target.closest('[data-took]'); if (took) recordTime(took.dataset.tookUid, Number(took.dataset.took));
   const calendar = e.target.closest('[data-calendar]'); if (calendar) toggleCalendar(calendars[Number(calendar.dataset.calendar)]);
   if (e.target.closest('[data-add-item]')) openItemDialog();
+  const starter = e.target.closest('[data-starter]');
+  if (starter) { openItemDialog('', '', { list: starter.dataset.starter }); return; }
   const pin = e.target.closest('[data-pin]');
   if (pin) { togglePin(pin.dataset.pin); return; }
   const back = e.target.closest('[data-putback]');
@@ -1082,6 +1187,11 @@ $('#itemUseCanvas').addEventListener('click', () => {
   $('#itemUseCanvas').hidden = true;
   $('#itemDate').focus();
 });
+$('#quickInput').addEventListener('input', quickPreview);
+$('#quickForm').addEventListener('submit', e => { e.preventDefault(); quickAdd(); });
+$('#manageLists').addEventListener('click', () => { listsMode = null; renderLists(); $('#listsDialog').showModal(); });
+$('#listsBody').addEventListener('click', listsClick);
+$('#listsBody').addEventListener('submit', e => { e.preventDefault(); moveList(e.target.dataset.list, e.target.querySelector('input').value); });
 $('#itemRemove').addEventListener('click', () => { $('#itemDialog').close(); toggleRemoved($('#itemUid').value); });
 $('#itemForm').addEventListener('submit', e => { e.preventDefault(); saveItem(); });
 $('#introNext').addEventListener('click', () => (introAt === tour.length - 1 ? endIntro() : showIntro(introAt + 1)));
@@ -1111,6 +1221,7 @@ $('#installButton').addEventListener('click', async () => {
 });
 window.addEventListener('hashchange', render);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
+quickPreview();
 render();
 const sync = initSync({ state, persist, render });
 if ($('#syncButton').hidden) {

@@ -14,6 +14,18 @@ export const hasDate = task => new Date(task.due).getUTCFullYear() < 9000;
 // real edit made on another device wins when the two copies are merged.
 export const LEGACY_TIMESTAMP = new Date(0).toISOString();
 
+// How often a Life item comes round again. 'monthly:31' also remembers the day of the month
+// it belongs on, so a short month does not move it for good.
+export const REPEATS = ['daily', 'weekly', 'biweekly', 'monthly', 'yearly'];
+const REPEAT_FORM = /^(daily|weekly|biweekly|monthly|yearly)(?::(\d{1,2}))?$/;
+/** 'weekly', 'monthly', … or '' for an item that does not repeat. */
+export const repeatKind = task => REPEAT_FORM.exec(task?.repeat || '')?.[1] || '';
+function repeatValue(kind, due) {
+  if (!REPEATS.includes(kind)) return '';
+  const day = new Date(due).getDate();
+  return (kind === 'monthly' || kind === 'yearly') && day > 28 ? `${kind}:${day}` : kind;
+}
+
 const CONTENT_FIELDS = ['title', 'course', 'description', 'url', 'due'];
 const nowIso = () => new Date().toISOString();
 
@@ -54,6 +66,7 @@ export function migrateState(raw) {
       source: typeof task.source === 'string' ? task.source : '',
       // Set when the person moved a Canvas assignment's date: the date Canvas gave it.
       canvasDue: task.section !== 'life' && task.canvasDue && !Number.isNaN(Date.parse(task.canvasDue)) ? new Date(task.canvasDue).toISOString() : '',
+      repeat: task.section === 'life' && REPEAT_FORM.test(task.repeat || '') ? task.repeat : '',
       updatedAt: task.updatedAt || LEGACY_TIMESTAMP,
       deleted: Boolean(task.deleted)
     }));
@@ -99,7 +112,7 @@ export function mergeImport(tasks, imported, now = nowIso(), source = now) {
     const incoming = normalizeTask(item);
     const existing = byUid.get(incoming.uid);
     if (!existing) {
-      byUid.set(incoming.uid, { ...incoming, section: 'canvas', source, canvasDue: '', updatedAt: now, deleted: false });
+      byUid.set(incoming.uid, { ...incoming, section: 'canvas', source, canvasDue: '', repeat: '', updatedAt: now, deleted: false });
       added += 1;
       continue;
     }
@@ -153,24 +166,130 @@ function itemFields(fields) {
   if (!title) throw new Error('Give it a name first.');
   const due = fields.due ? new Date(fields.due) : null;
   if (due && Number.isNaN(due.getTime())) throw new Error('That date is not valid.');
-  return { title, course: String(fields.list || '').trim().slice(0, 60) || 'Personal', due: due ? due.toISOString() : NO_DATE };
+  const kind = REPEATS.includes(fields.repeat) ? fields.repeat : '';
+  if (kind && !due) throw new Error('Choose a date for something that repeats.');
+  return { title, course: String(fields.list || '').trim().slice(0, 60) || 'Personal', due: due ? due.toISOString() : NO_DATE, kind };
 }
 
 /** Adds an item typed in by hand to Life Compass. Returns { tasks, task }. */
 export function addItem(tasks, fields, uid, now = nowIso()) {
-  const { title, course, due } = itemFields(fields);
-  const task = { uid, title, course, description: '', url: '', due, section: 'life', source: 'manual', canvasDue: '', updatedAt: now, deleted: false };
+  const { title, course, due, kind } = itemFields(fields);
+  const task = { uid, title, course, description: '', url: '', due, section: 'life', source: 'manual', canvasDue: '', repeat: repeatValue(kind, due), updatedAt: now, deleted: false };
   return { tasks: sortByDue([...tasks, task]), task };
 }
 
-/** Changes the name, list or date of a hand-made item. Returns the new task list. */
+/**
+ * Changes the name, list, date or repeat of a hand-made item. Leave `repeat` out to keep
+ * whatever the item has. Returns the new task list.
+ */
 export function editItem(tasks, uid, fields, now = nowIso()) {
-  const next = itemFields(fields);
-  return sortByDue(tasks.map(task => {
-    if (task.uid !== uid || task.section !== 'life') return task;
-    const changed = ['title', 'course', 'due'].some(field => task[field] !== next[field]);
-    return changed ? { ...task, ...next, updatedAt: now } : task;
-  }));
+  const current = tasks.find(task => task.uid === uid && task.section === 'life');
+  if (!current) return tasks;
+  const { kind, ...next } = itemFields(fields.repeat === undefined ? { ...fields, repeat: repeatKind(current) } : fields);
+  // Same rhythm and same date: keep the remembered day of the month.
+  next.repeat = kind === repeatKind(current) && next.due === current.due ? current.repeat : repeatValue(kind, next.due);
+  const changed = ['title', 'course', 'due', 'repeat'].some(field => current[field] !== next[field]);
+  return changed ? sortByDue(tasks.map(task => (task === current ? { ...task, ...next, updatedAt: now } : task))) : tasks;
+}
+
+/** When a repeating item next comes round: the first time after both its own date and `now`. */
+export function nextDue(task, now = Date.now()) {
+  const match = REPEAT_FORM.exec(task.repeat || '');
+  if (!match || !hasDate(task)) return null;
+  const [, kind, anchor] = match;
+  const from = new Date(task.due);
+  const days = { daily: 1, weekly: 7, biweekly: 14 }[kind];
+  const step = count => {
+    const date = new Date(from);
+    if (days) { date.setDate(date.getDate() + days * count); return date; }
+    // Monthly and yearly land on the remembered day, or the last day of a shorter month.
+    date.setDate(1);
+    date.setMonth(date.getMonth() + (kind === 'monthly' ? count : 12 * count));
+    date.setDate(Math.min(Number(anchor) || from.getDate(), new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()));
+    return date;
+  };
+  let count = days ? Math.max(1, Math.floor((now - from) / (days * DAY_MS))) : 1;
+  while (step(count) <= now && count < 5000) count += 1;
+  return step(count);
+}
+const seriesOf = uid => uid.replace(/~\d{8}$/, '');
+// The same occurrence gets the same id on every device, so ticking it on two of them makes one.
+const occurrenceUid = (uid, due) => `${seriesOf(uid)}~${due.slice(0, 10).replace(/-/g, '')}`;
+
+/**
+ * A repeating item was ticked off: adds its next occurrence, carrying over the estimate and
+ * notes, or brings it back if it had been taken away. Returns { tasks, next } (next is null
+ * when nothing repeats).
+ */
+export function addNextOccurrence(tasks, meta, uid, now = nowIso()) {
+  const task = tasks.find(item => item.uid === uid);
+  const date = task && task.section === 'life' && !task.deleted ? nextDue(task, Date.parse(now)) : null;
+  if (!date) return { tasks, next: null };
+  const due = date.toISOString(), id = occurrenceUid(uid, due);
+  const existing = tasks.find(item => item.uid === id);
+  if (existing) {
+    if (!existing.deleted) return { tasks, next: existing };
+    const next = { ...existing, deleted: false, updatedAt: now };
+    return { tasks: tasks.map(item => (item === existing ? next : item)), next };
+  }
+  const next = { ...task, uid: id, due, updatedAt: now, deleted: false };
+  const entry = meta[uid];
+  if (entry && (entry.effort !== DEFAULT_EFFORT || entry.notes)) updateMeta(meta, id, { effort: entry.effort, notes: entry.notes }, now);
+  return { tasks: sortByDue([...tasks, next]), next };
+}
+
+/**
+ * The tick was taken back: the occurrence that followed goes too, unless it has itself
+ * been finished. Returns the new task list.
+ */
+export function dropNextOccurrence(tasks, meta, uid, now = nowIso()) {
+  const task = tasks.find(item => item.uid === uid);
+  if (!task || !repeatKind(task)) return tasks;
+  const series = seriesOf(uid);
+  const following = tasks.filter(item => item.uid !== uid && seriesOf(item.uid) === series && item.due > task.due)
+    .sort((a, b) => a.due.localeCompare(b.due))[0];
+  if (!following || following.deleted || meta[following.uid]?.completed) return tasks;
+  return tasks.map(item => (item === following ? { ...item, deleted: true, updatedAt: now } : item));
+}
+
+/** The Life lists in use, in name order, each with how many items it holds and how many are open. */
+export function listLists(tasks, meta) {
+  const lists = new Map();
+  for (const task of tasks) {
+    if (task.section !== 'life' || task.deleted) continue;
+    const list = lists.get(task.course) || { name: task.course, total: 0, open: 0 };
+    list.total += 1;
+    if (!meta[task.uid]?.completed) list.open += 1;
+    lists.set(task.course, list);
+  }
+  return [...lists.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Renames a Life list, taking every item in it along (removed ones too, so restoring one
+ * puts it in the right place). Naming a list that already exists merges the two, using
+ * that list's spelling. Returns { tasks, name, moved }.
+ */
+export function renameList(tasks, from, to, now = nowIso()) {
+  const typed = String(to || '').trim().slice(0, 60);
+  if (!typed) throw new Error('Give the list a name.');
+  const name = tasks.find(task => task.section === 'life' && task.course !== from && task.course.toLowerCase() === typed.toLowerCase())?.course || typed;
+  let moved = 0;
+  const next = tasks.map(task => {
+    if (task.section !== 'life' || task.course !== from || name === from) return task;
+    moved += 1;
+    return { ...task, course: name, updatedAt: now };
+  });
+  return { tasks: moved ? next : tasks, name, moved };
+}
+
+/** Removes every item in a Life list (they can be restored one by one). Returns how many. */
+export function removeList(tasks, name, now = nowIso()) {
+  let removed = 0;
+  for (const task of tasks) {
+    if (task.section === 'life' && task.course === name && !task.deleted) { task.deleted = true; task.updatedAt = now; removed += 1; }
+  }
+  return removed;
 }
 
 /**
@@ -184,7 +303,7 @@ export function changeDue(tasks, uid, due, now = nowIso()) {
   const iso = date.toISOString();
   return sortByDue(tasks.map(task => {
     if (task.uid !== uid || task.due === iso) return task;
-    if (task.section === 'life') return { ...task, due: iso, updatedAt: now };
+    if (task.section === 'life') return { ...task, due: iso, repeat: repeatValue(repeatKind(task), iso), updatedAt: now };
     const original = task.canvasDue || task.due;
     return { ...task, due: iso, canvasDue: iso === original ? '' : original, updatedAt: now };
   }));

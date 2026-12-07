@@ -147,6 +147,9 @@ Each plan opens with a compass that starts the week in pieces. Every item ticked
 - **Finished this week:** every plan lists what was ticked off since Monday, each with a Put back button.
 - **Editing:** the pencil beside a task opens one edit screen for its due date and time, how long it will take (any number of minutes), how long it took, and notes. The three-dots menu holds the rest: open in Canvas, mark complete or put back, record time, duplicate or move a Life item, remove or restore.
 - **Changed dates:** moving a Canvas assignment's date keeps the date Canvas gave. Adding the Canvas file again leaves your date alone unless the instructor has moved the deadline, in which case the new official date takes over and the app says so. The "date changed" mark syncs once `supabase/008_changed_dates.sql` has been run; the new date itself syncs either way.
+- **Quick add:** one typed line becomes a Life item, such as `pay rent friday 5pm every month #Bills 30m`. It is read on the device (`quickadd.js`, no service involved) and the app shows what it understood before saving.
+- **Repeating items:** a Life item can repeat every day, week, two weeks, month or year. Ticking it off adds the next occurrence on its next date; putting it back takes that one away. The rhythm syncs once `supabase/009_repeats.sql` has been run; the items themselves sync either way.
+- **Manage lists:** rename a Life list, merge it into another, or delete it and move or remove its items. Starter lists are offered while Life Compass is empty.
 - **Week headings:** the Assignments and Items pages group work under Overdue, Due this week, one heading per later week, No date, and Finished. Tapping a class or list on a plan opens that page showing only it.
 - **Finishing the week:** ticking the last item glides the page to the compass, the last piece snaps in, and three rings of light spread out from it.
 
@@ -196,6 +199,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
    - 0.8.1: compass theme (navy, brass and parchment) and the weekly repair compass
    - 0.8.2: focus bar and pins, "Finished this week" with Put back, week headings, class and list click-through, guided tour of every tab
    - 0.8.3: edit any task (date, time needed, time taken, notes) with a pencil and a three-dots menu; changed dates survive re-import
+   - 0.9.0: Life basics: quick add in plain words, repeating items, list management, starter lists
 9. Next: plain-words adding, repeats and starter lists (0.9); events and clash warnings (1.0); importing other calendars and pasted lists (1.1); public-ready polish (1.2)
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 

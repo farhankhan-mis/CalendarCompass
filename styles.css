@@ -529,3 +529,26 @@ button.course-row:hover .row-go { color: var(--ink); transform: translateX(3px);
   .assignment-row { column-gap: 8px; }
   .plan-row { gap: 8px; }
 }
+
+/* --- Quick add, repeats and list management (0.9) --- */
+.quick-add { margin: 0 0 22px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.quick-add label { display: block; margin-bottom: 8px; color: var(--muted); font: 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.quick-row { display: flex; gap: 10px; }
+.quick-row input { flex: 1; min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--ink); font: 16px var(--sans); }
+.quick-row input:hover { border-color: var(--ink); }
+.quick-row input:focus { outline: 0; border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
+.quick-preview { min-height: 21px; margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.quick-preview strong { color: var(--ink); font-weight: 600; }
+.quick-preview.error { color: var(--accent); }
+.starter-lists { margin-top: 14px; }
+.primary-button.small { padding: 7px 14px; font-size: 13px; }
+.view-copy .link-button { padding: 0; font-size: inherit; }
+.lists-box { position: relative; padding: 30px; }
+.list-row { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
+.list-row strong, .list-row small { display: block; }
+.list-row small { margin-top: 2px; color: var(--muted); font-size: 12px; }
+.list-row.editing { display: block; }
+.list-row.editing p { margin: 0; }
+.list-row.editing label { margin-top: 10px; }
+.list-row.editing > label:first-child { margin-top: 0; }
+.list-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

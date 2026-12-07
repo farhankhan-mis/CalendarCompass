@@ -158,6 +158,14 @@
         <a href="#life" data-subtab="life/plan">Plan</a>
         <a href="#life/items" data-subtab="life/items">Items</a>
       </nav>
+      <form id="quickForm" class="quick-add" autocomplete="off" novalidate>
+        <label for="quickInput">Quick add</label>
+        <div class="quick-row">
+          <input id="quickInput" type="text" maxlength="260" enterkeyhint="done" placeholder="Pay rent friday 5pm every month #Bills" aria-describedby="quickPreview">
+          <button class="primary-button" type="submit">Add</button>
+        </div>
+        <p id="quickPreview" class="quick-preview" aria-live="polite"></p>
+      </form>
       <div data-sub="plan">
         <section id="lifeEmpty" class="import-panel">
           <div class="import-icon" aria-hidden="true">
@@ -165,7 +173,10 @@
           </div>
           <div>
             <h2>Nothing here yet</h2>
-            <p>Add errands, bills, appointments or chores. Give each a list, such as Home or Car, and a date if it has one.</p>
+            <p>Add errands, bills, appointments or chores. Give each a list, such as Home or Car, and a date if it has one. Type it in the box above, or start with a list:</p>
+            <div class="chips starter-lists" aria-label="Start a list">
+              <button type="button" class="chip" data-starter="Home">Home</button><button type="button" class="chip" data-starter="Bills">Bills</button><button type="button" class="chip" data-starter="Car">Car</button><button type="button" class="chip" data-starter="Health">Health</button><button type="button" class="chip" data-starter="Family">Family</button><button type="button" class="chip" data-starter="Work">Work</button><button type="button" class="chip" data-starter="Errands">Errands</button>
+            </div>
           </div>
           <button class="primary-button" type="button" data-add-item>Add item</button>
         </section>
@@ -173,7 +184,7 @@
       </div>
       <section class="panel" data-sub="items" hidden>
         <div class="panel-heading assignments-heading">
-          <p class="view-copy">Tick the circle when something is done. Use the pencil to change an item, its date, or how long it will take. The three dots hold more options. Tap a pin to make it one of your picks.</p>
+          <p class="view-copy">Tick the circle when something is done. Use the pencil to change an item, its date, or how long it will take. The three dots hold more options. Tap a pin to make it one of your picks. <button id="manageLists" class="link-button" type="button">Manage lists</button></p>
           <div class="filters">
             <input id="lifeSearch" type="search" placeholder="Search items" aria-label="Search items">
             <select id="lifeGroup" aria-label="Show one list"></select>
@@ -332,6 +343,14 @@
         <div><label for="itemDate" id="itemDateLabel">Date (optional)</label><input id="itemDate" type="date"></div>
         <div><label for="itemTime" id="itemTimeLabel">Time (optional)</label><input id="itemTime" type="time"></div>
       </div>
+      <div id="itemRepeatWrap">
+        <label for="itemRepeat">Repeats</label>
+        <select id="itemRepeat">
+          <option value="">Never</option><option value="daily">Every day</option><option value="weekly">Every week</option>
+          <option value="biweekly">Every 2 weeks</option><option value="monthly">Every month</option><option value="yearly">Every year</option>
+        </select>
+        <p class="sync-hint">When you tick it off, the next one appears on its next date.</p>
+      </div>
       <p id="itemCanvasDate" class="date-note" hidden><span id="itemCanvasText"></span> <button id="itemUseCanvas" class="link-button" type="button">Use the Canvas date</button></p>
       <p id="itemDateHint" class="sync-hint" hidden>Plans changed? Set the date you are really working to. If your instructor moves the deadline in Canvas, the new official date takes over the next time you add your Canvas file.</p>
       <label for="itemEffort">How long will it take?</label>
@@ -349,6 +368,17 @@
       <button class="primary-button wide" type="submit">Save</button>
       <button id="itemRemove" class="quiet-button" type="button" hidden>Remove from list</button>
     </form>
+  </dialog>
+
+  <dialog id="listsDialog" aria-labelledby="listsTitle">
+    <div class="lists-box">
+      <button class="dialog-close" type="button" data-close aria-label="Close">×</button>
+      <p class="eyebrow">Life Compass</p>
+      <h2 id="listsTitle">Manage lists</h2>
+      <p class="sync-hint">A list exists while it has items in it. Rename one and its items come along; name it after another list to merge the two.</p>
+      <div id="listsBody"></div>
+      <p id="listsError" class="sync-message" role="alert"></p>
+    </div>
   </dialog>
 
   <div id="rowMenu" class="row-menu" role="menu" hidden></div>
