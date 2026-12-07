@@ -15,7 +15,7 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.1.2';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items', 'import'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -654,7 +654,9 @@ function toggleComplete(uid, source) {
     if (check) check.textContent = '✓';
   }
   if (done) {
-    const left = activeTasks().filter(task => !isComplete(task)).length;
+    // What is left this week, counted the way the compass counts it (work carried over included).
+    const week = weekProgress(activeTasks(), state.meta);
+    const left = week.total - week.done;
     const spot = (row?.querySelector('.check-button') || source)?.getBoundingClientRect();
     if (spot) burst(spot.left + spot.width / 2, spot.top + spot.height / 2, left ? 12 : 22);
     if (!left && !calm()) {
@@ -662,7 +664,7 @@ function toggleComplete(uid, source) {
       setTimeout(() => burst(innerWidth * 0.7, innerHeight * 0.3, 22), 320);
     }
     if (!calm()) navigator.vibrate?.(left ? 12 : [12, 60, 24]);
-    toast(again ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} It comes round again ${longDay(again.due)}.` : left ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} ${left} to go.` : 'Everything is done. Enjoy the quiet.', uid);
+    toast(again ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} It comes round again ${longDay(again.due)}.` : left ? `${CHEERS[Math.floor(Math.random() * CHEERS.length)]} ${left} to go this week.` : 'Everything due this week is done. Enjoy the quiet.', uid);
     if (prefs.askTime && !isEvent(state.tasks.find(task => task.uid === uid))) askTime(uid);
   } else {
     hideTimeCard();

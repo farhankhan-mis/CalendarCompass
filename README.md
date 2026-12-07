@@ -209,6 +209,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
    - 1.0.0: events at a set time, clash warnings, time ranges in quick add, events in the week plan and the calendar file
    - 1.1.0: Import page for Life: calendar files from Apple, Google and Outlook, pasted lists, .txt and .csv
    - 1.1.1: "Already have a calendar?" guide for new users; the home-screen name is now Calendar Compass
+   - 1.1.2: the message after a tick counts what is left this week, matching the compass
 9. Next: public-ready polish (1.2)
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 
