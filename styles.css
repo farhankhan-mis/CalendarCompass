@@ -561,10 +561,6 @@ button.course-row:hover .row-go { color: var(--ink); transform: translateX(3px);
 .quick-preview .late, .assignment-main .late { color: var(--accent); }
 
 /* Import page */
-.import-steps { margin-top: 12px; font-size: 14px; color: var(--muted); }
-.import-steps summary { cursor: pointer; color: var(--ink); font-weight: 600; }
-.import-steps ul { margin: 10px 0 0; padding-left: 20px; line-height: 1.55; }
-.import-steps li + li { margin-top: 6px; }
 .paste-box { display: block; width: 100%; margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-family: var(--sans); font-size: 16px; line-height: 1.5; }
 .paste-box:focus { outline: 0; border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
 .import-preview { border-color: var(--ink); }
@@ -579,3 +575,18 @@ button.course-row:hover .row-go { color: var(--ink); transform: translateX(3px);
 #importRows { max-height: 420px; margin-top: 10px; overflow-y: auto; border-bottom: 1px solid var(--line-soft); }
 .import-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .import-preview { scroll-margin-top: 84px; }
+
+/* The bring-it-in guide */
+.start-guide { grid-column: 1 / -1; margin: 0; }
+.import-panel p .link-button { padding: 0; font-size: inherit; }
+.guide h2 { margin-bottom: 12px; }
+.guide h2:focus { outline: 0; }
+.guide-choices { display: grid; gap: 8px; margin-top: 16px; }
+.guide-choice { display: block; width: 100%; padding: 13px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--ink); text-align: left; transition: border-color .15s; }
+.guide-choice:hover, .guide-choice:focus-visible { border-color: var(--ink); }
+.guide-choice strong, .guide-choice small { display: block; }
+.guide-choice strong { font-weight: 600; }
+.guide-choice small { margin-top: 2px; color: var(--muted); font-size: 13px; }
+.guide-steps { margin: 4px 0 16px; padding-left: 22px; line-height: 1.55; }
+.guide-steps li + li { margin-top: 10px; }
+.guide-steps li::marker { color: var(--brass); font-weight: 600; }

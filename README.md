@@ -42,6 +42,7 @@ runs the parser, planner, and sync tests.
 - `reminders.js`: builds the calendar file of deadline alerts
 - `quickadd.js`: reads a typed line into a Life item
 - `life-import.js`: reads calendar files, pasted lists and .txt/.csv files into Life items
+- `guide.js`: the steps of the "Already have a calendar?" guide
 - `password-check.js`: rules for new passwords, including the leaked-password check
 - `privacy.html`: plain-language privacy page linked from the sync dialog
 - `sw.js`, `manifest.webmanifest`, `icons/`: installable, offline-capable PWA
@@ -154,6 +155,7 @@ Each plan opens with a compass that starts the week in pieces. Every item ticked
 - **Manage lists:** rename a Life list, merge it into another, or delete it and move or remove its items. Starter lists are offered while Life Compass is empty.
 - **Events:** a Life item with a start and an end (`dentist tuesday 3pm-4pm`, or the "It happens at a set time" box in the form). An event stays on its day in the plan and uses up that day's time, so work is fitted around it. Saving one that overlaps another event shows a warning first, and repeating events are followed forward, so a one-off appointment is checked against a weekly class weeks ahead. The end time syncs once `supabase/010_events.sql` has been run; until then other devices show the event as a task due at its start.
 - **Import (Life):** the Import page reads a calendar file (.ics) from Apple, Google or Outlook, a pasted list, or a .txt or .csv file, and shows what it found before adding anything. Timed entries become events, all-day entries become dated items, and simple repeats carry over; unusual repeats come in once and entries already over are left out. Everything is read on the device (`life-import.js`). It is a one-time copy, not a live link. Adding the same calendar file again updates items instead of duplicating them, and each import can be removed or restored as a whole.
+- **Already have a calendar?:** a guide with numbered steps for getting a calendar out of Canvas, Google Calendar, Apple Calendar, Outlook, or an app with no export, ending on the page that reads it. It opens from the welcome screen, the end of the first-run tour, the empty Canvas and Life screens, the Import and Calendars pages, and Settings.
 - **Week headings:** the Assignments and Items pages group work under Overdue, Due this week, one heading per later week, No date, and Finished. Tapping a class or list on a plan opens that page showing only it.
 - **Finishing the week:** ticking the last item glides the page to the compass, the last piece snaps in, and three rings of light spread out from it.
 
@@ -206,6 +208,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
    - 0.9.0: Life basics: quick add in plain words, repeating items, list management, starter lists
    - 1.0.0: events at a set time, clash warnings, time ranges in quick add, events in the week plan and the calendar file
    - 1.1.0: Import page for Life: calendar files from Apple, Google and Outlook, pasted lists, .txt and .csv
+   - 1.1.1: "Already have a calendar?" guide for new users; the home-screen name is now Calendar Compass
 9. Next: public-ready polish (1.2)
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 

@@ -7,6 +7,7 @@ import {
 } from './planner.js';
 import { parseQuickAdd, repeatWords } from './quickadd.js';
 import { listImports, mergeLifeImport, readCalendarFile, readCsv, readLines, setImportDeleted } from './life-import.js';
+import { GUIDES } from './guide.js';
 import { miniCompass, repairCompass, setRepair } from './compass.js';
 import { initSync } from './sync-ui.js';
 import { courseTime, estimateAccuracy, finished, onTimeRate, streak, weeklyCompletions } from './insights.js';
@@ -14,7 +15,7 @@ import { buildReminderCalendar } from './reminders.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home'], canvas: ['plan', 'assignments', 'calendars'], life: ['plan', 'items', 'import'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -1173,14 +1174,15 @@ const TOUR = [
   { at: 'overview', help: ['overview', 'canvas', 'life'], title: 'Ticked the wrong thing?', text: 'Choose Undo on the message that appears. If the message has gone, every plan has a “Finished this week” list with a Put back button. Older finished work is on the Assignments or Items page, under Finished: tap its green tick.' },
   { at: 'insights', help: ['insights'], title: 'Insights: how it is going', text: 'See what you finished each week, how often you were on time, and where your hours go. When you tick something off, the app asks how long it took. You can also set or correct that later with the pencil. Either way, future plans adjust to how long things really take you.' },
   { at: 'settings', help: ['settings'], title: 'Settings: sync and account', text: 'Choose “Sync devices” to make a free account and see the same lists on your phone and computer. Your password, two-step sign-in and signing out are all in there. Without an account, everything simply stays on this device.' },
-  { at: 'settings', help: ['settings'], title: 'Settings: make it yours', text: 'Choose light or dark, how much time you have on a normal day, and which screen opens first. Not a student? Switch Canvas Compass off. You can also add deadline alerts to your phone’s calendar, replay this tour, and send feedback.' }
+  { at: 'settings', help: ['settings'], title: 'Settings: make it yours', text: 'Choose light or dark, how much time you have on a normal day, and which screen opens first. Not a student? Switch Canvas Compass off. You can also add deadline alerts to your phone’s calendar, replay this tour, and send feedback. Keep a calendar somewhere else already? Choose “Bring in a calendar” for the steps.' }
 ];
-let tour = [], introAt = 0, tourReturn = null;
+let tour = [], introAt = 0, tourReturn = null, tourWhole = false;
 /** Starts the whole tour, or only the steps for one page ('overview', 'canvas', …). */
 function startTour(page = '') {
   tour = TOUR.filter(step => (!step.needs || shown(step.needs)) && (!page || step.help.includes(page)));
   if (!tour.length) return;
   tourReturn = location.hash;
+  tourWhole = !page;
   showIntro(0);
 }
 function showIntro(step) {
@@ -1194,6 +1196,8 @@ function showIntro(step) {
   $('#introBack').hidden = step === 0;
   $('#introNext').textContent = step === tour.length - 1 ? 'Done' : 'Next';
   $('#introSkip').hidden = step === tour.length - 1;
+  // The whole tour ends with a way straight into bringing a calendar in.
+  $('#introGuide').hidden = !(tourWhole && step === tour.length - 1);
   if (!$('#introDialog').open) $('#introDialog').showModal();
   $('#introTitle').focus();
 }
@@ -1203,6 +1207,39 @@ function endIntro() {
   // Back to where the person was before the tour moved the app around.
   if (tourReturn !== null && location.hash !== tourReturn) location.hash = tourReturn || '#overview';
   tourReturn = null;
+}
+
+// --- "Already have a calendar?": steps for bringing one in from another app -------------------
+let guideAt = '';
+function openGuide(id = '') {
+  guideAt = GUIDES.some(guide => guide.id === id && shown(guide.section)) ? id : '';
+  renderGuide();
+  if (!$('#guideDialog').open) $('#guideDialog').showModal();
+  $('#guideDialog').scrollTop = 0;
+  $('#guideTitle').focus();
+}
+function renderGuide() {
+  const guide = GUIDES.find(item => item.id === guideAt);
+  if (!guide) {
+    $('#guideTitle').textContent = 'Where is your calendar now?';
+    $('#guideBody').innerHTML = `<p class="sync-hint">Pick where you keep it and you get the steps, one at a time. Everything is read on this device, and you see what was found before anything is added.</p>
+      <div class="guide-choices">${GUIDES.filter(item => shown(item.section)).map(item => `<button class="guide-choice" type="button" data-guide="${item.id}"><strong>${item.name}</strong><small>${item.hint}</small></button>`).join('')}</div>`;
+    return;
+  }
+  $('#guideTitle').textContent = guide.title;
+  $('#guideBody').innerHTML = `<ol class="guide-steps">${guide.steps.map(step => `<li>${step}</li>`).join('')}</ol>
+    ${guide.notes.map(note => `<p class="sync-hint">${note}</p>`).join('')}
+    <div class="button-row"><button class="primary-button" type="button" data-guide-go="go">${guide.go.label}</button>${guide.also ? `<button class="secondary-button" type="button" data-guide-go="also">${guide.also.label}</button>` : ''}<button class="secondary-button" type="button" data-guide="">Somewhere else</button></div>`;
+}
+/** Leaves the guide for the page that finishes the job, with the file chooser or paste box ready. */
+function guideGo(which) {
+  const step = GUIDES.find(item => item.id === guideAt)?.[which];
+  if (!step) return;
+  $('#guideDialog').close();
+  location.hash = `#${step.hash}`;
+  if (step.does === 'canvasFile') $('#fileInput').click();
+  else if (step.does === 'lifeFile') $('#lifeFileInput').click();
+  else setTimeout(() => { $('#pasteInput').scrollIntoView({ block: 'center' }); $('#pasteInput').focus(); }, 60);
 }
 
 // --- Feedback ---------------------------------------------------------------------
@@ -1313,6 +1350,10 @@ document.addEventListener('click', e => {
   if (back) { if (metaComplete(state.meta, back.dataset.putback)) toggleComplete(back.dataset.putback); return; }
   const group = e.target.closest('[data-open-group]');
   if (group) { openGroup(group.dataset.section, group.dataset.openGroup); return; }
+  const guide = e.target.closest('[data-guide]');
+  if (guide) { openGuide(guide.dataset.guide); return; }
+  const guideStep = e.target.closest('[data-guide-go]');
+  if (guideStep) { guideGo(guideStep.dataset.guideGo); return; }
   const help = e.target.closest('[data-help]');
   if (help) { startTour(help.dataset.help); return; }
   const chip = e.target.closest('[data-focus-group], [data-focus-picks], [data-focus-clear]');
@@ -1380,6 +1421,7 @@ $('#itemForm').addEventListener('submit', e => { e.preventDefault(); saveItem();
 $('#introNext').addEventListener('click', () => (introAt === tour.length - 1 ? endIntro() : showIntro(introAt + 1)));
 $('#introBack').addEventListener('click', () => showIntro(Math.max(0, introAt - 1)));
 $('#introSkip').addEventListener('click', endIntro);
+$('#introGuide').addEventListener('click', () => { endIntro(); openGuide(); });
 $('#introDialog').addEventListener('close', endIntro);
 $('#replayIntro').addEventListener('click', () => startTour());
 $('#openFeedback').addEventListener('click', openFeedback);

@@ -176,4 +176,19 @@ const byTitle = (result, title) => result.items.filter(item => item.title === ti
   assert.deepEqual(listImports(state.tasks)[1].titles, ['Dentist', 'Haircut', 'Rent']);
 }
 
-console.log('Import tests passed.');
+// --- The bring-it-in guide ------------------------------------------------------------------
+{
+  const { GUIDES } = await import('./guide.js');
+  const pages = ['canvas/calendars', 'life/import'], does = ['canvasFile', 'lifeFile', 'paste'];
+  assert.equal(new Set(GUIDES.map(guide => guide.id)).size, GUIDES.length);
+  assert.ok(GUIDES.some(guide => guide.section === 'canvas') && GUIDES.some(guide => guide.section === 'life'));
+  for (const guide of GUIDES) {
+    assert.ok(guide.name && guide.hint && guide.title && guide.steps.length >= 3 && guide.notes.length, guide.id);
+    for (const step of [guide.go, guide.also].filter(Boolean)) {
+      assert.ok(pages.includes(step.hash) && does.includes(step.does) && step.label, guide.id);
+      assert.equal(step.hash.split('/')[0], guide.section, guide.id);
+    }
+  }
+}
+
+console.log('Import and guide tests passed.');

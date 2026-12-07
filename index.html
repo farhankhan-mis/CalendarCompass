@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0c1522" media="(prefers-color-scheme: dark)">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Compass">
+  <meta name="apple-mobile-web-app-title" content="Calendar Compass">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -85,6 +85,7 @@
           <p class="view-copy">Errands, bills, appointments, chores. Add them yourself and tick them off as you go.</p>
           <button class="primary-button" type="button" data-add-item>Add your first item</button>
         </article>
+        <p class="view-copy start-guide">Already keep a calendar somewhere else, such as Canvas, Google, Apple or Outlook? <button class="link-button" type="button" data-guide="">See how to bring it in</button></p>
       </section>
       <div id="planAll" class="plan-root"></div>
     </div>
@@ -107,7 +108,7 @@
           </div>
           <div>
             <h2>Import your Canvas calendar</h2>
-            <p>Choose the <strong>.ics</strong> file you downloaded from Canvas. It stays in this browser.</p>
+            <p>Choose the <strong>.ics</strong> file you downloaded from Canvas. It stays in this browser. <button class="link-button" type="button" data-guide="canvas">How do I get that file?</button></p>
           </div>
           <label class="primary-button" for="fileInput">Choose .ics file</label>
         </section>
@@ -134,7 +135,7 @@
         <section class="panel add-calendar">
           <div>
             <h2>Add a Canvas file</h2>
-            <p class="view-copy">In Canvas, open Calendar, choose Calendar Feed, and download the <strong>.ics</strong> file. Add it again whenever your courses post new work; nothing is duplicated. The app only needs the file, never the feed link.</p>
+            <p class="view-copy">In Canvas, open Calendar, choose Calendar Feed, and download the <strong>.ics</strong> file. Add it again whenever your courses post new work; nothing is duplicated. The app only needs the file, never the feed link. <button class="link-button" type="button" data-guide="canvas">Show me the steps</button></p>
           </div>
           <label class="primary-button" for="fileInput">Choose .ics file</label>
         </section>
@@ -174,7 +175,7 @@
           </div>
           <div>
             <h2>Nothing here yet</h2>
-            <p>Add errands, bills, appointments or chores. Give each a list, such as Home or Car, and a date if it has one. Type it in the box above, or start with a list:</p>
+            <p>Add errands, bills, appointments or chores. Give each a list, such as Home or Car, and a date if it has one. Type it in the box above, or start with a list. Already keep a calendar somewhere else? <button class="link-button" type="button" data-guide="">See how to bring it in</button></p>
             <div class="chips starter-lists" aria-label="Start a list">
               <button type="button" class="chip" data-starter="Home">Home</button><button type="button" class="chip" data-starter="Bills">Bills</button><button type="button" class="chip" data-starter="Car">Car</button><button type="button" class="chip" data-starter="Health">Health</button><button type="button" class="chip" data-starter="Family">Family</button><button type="button" class="chip" data-starter="Work">Work</button><button type="button" class="chip" data-starter="Errands">Errands</button>
             </div>
@@ -205,15 +206,7 @@
           <div>
             <h2>Bring in a calendar or a list</h2>
             <p class="view-copy">Choose a calendar file (<strong>.ics</strong>) saved from Apple, Google or Outlook, or a list saved as <strong>.txt</strong> or <strong>.csv</strong>. The file is read on this device and you see what was found before anything is added. It is a one-time copy: later changes in the other app do not follow.</p>
-            <details class="import-steps">
-              <summary>How to get a calendar file</summary>
-              <ul>
-                <li><strong>Google Calendar</strong> (on a computer): the gear, Settings, Import &amp; export, Export. It downloads a .zip; open the .zip and choose the .ics file inside for the calendar you want.</li>
-                <li><strong>Apple Calendar</strong> (on a Mac): click the calendar in the sidebar, then File, Export, Export. The iPhone has no export, so use a Mac or paste a list below.</li>
-                <li><strong>Outlook</strong> on the web: Settings, Calendar, Shared calendars, Publish a calendar, then open the ICS link to download it. Classic Outlook for Windows: File, Open &amp; Export, Import/Export, Export to a file, Comma Separated Values, Calendar.</li>
-                <li><strong>TimeTree</strong> and other apps with no export: paste a list below.</li>
-              </ul>
-            </details>
+            <p class="view-copy"><button class="link-button" type="button" data-guide="">Step by step: how to get your calendar out of another app</button></p>
           </div>
           <label class="primary-button" for="lifeFileInput">Choose a file</label>
           <input id="lifeFileInput" type="file" hidden accept=".ics,.csv,.txt,text/calendar,text/csv,text/plain">
@@ -335,9 +328,10 @@
         </section>
         <section class="panel">
           <h2>Help and feedback</h2>
-          <p class="view-copy">Take the tour of every tab again, or tell the person who runs this app what is broken, confusing, or missing.</p>
+          <p class="view-copy">Take the tour of every tab again, see how to bring in a calendar you keep somewhere else, or tell the person who runs this app what is broken, confusing, or missing.</p>
           <div class="button-row">
             <button id="replayIntro" class="secondary-button" type="button">Replay the tour</button>
+            <button class="secondary-button" type="button" data-guide="">Bring in a calendar</button>
             <button id="openFeedback" class="secondary-button" type="button">Send feedback</button>
           </div>
         </section>
@@ -430,6 +424,14 @@
 
   <div id="rowMenu" class="row-menu" role="menu" hidden></div>
 
+  <dialog id="guideDialog" aria-labelledby="guideTitle">
+    <div class="lists-box guide">
+      <button class="dialog-close" type="button" data-close aria-label="Close">×</button>
+      <p class="eyebrow">Already have a calendar?</p>
+      <h2 id="guideTitle" tabindex="-1"></h2>
+      <div id="guideBody"></div>
+    </div>
+  </dialog>
   <dialog id="introDialog" aria-labelledby="introTitle">
     <div class="sync-body intro">
       <p class="eyebrow" id="introStep"></p>
@@ -438,6 +440,7 @@
       <div class="intro-dots" id="introDots" aria-hidden="true"></div>
       <div class="button-row">
         <button id="introBack" class="secondary-button" type="button">Back</button>
+        <button id="introGuide" class="secondary-button" type="button" hidden>Bring in a calendar</button>
         <button id="introNext" class="primary-button" type="button">Next</button>
       </div>
       <button id="introSkip" class="quiet-button" type="button">Skip the tour</button>
