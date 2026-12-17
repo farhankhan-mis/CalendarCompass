@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { addItem, changeDue, emptyState, learnFactors, expectedMinutes, mergeImport, migrateState, updateMeta } from './planner.js';
+import { addItem, changeDue, emptyState, mergeImport, migrateState, updateMeta } from './planner.js';
 import { emptySyncState, normalizeSyncState, runSync } from './sync-core.js';
 import { ApiError } from './supabase-client.js';
 
@@ -56,23 +56,6 @@ const find = (tasks, uid) => tasks.find(task => task.uid === uid);
   // An assignment nobody touched follows Canvas as it always did, without a "moved" notice.
   result = mergeImport(mergeImport([], file(FRI), T1).tasks, file(MON), T3);
   assert.deepEqual([find(result.tasks, 'essay').due, result.moved], [MON, []]);
-}
-
-// --- A time typed in later teaches the planner the same as the pop-up question --------
-{
-  const tasks = [], meta = {};
-  for (const uid of ['a', 'b']) {
-    tasks.push({ uid, title: uid, course: 'MATH', section: 'canvas', due: FRI, deleted: false });
-    updateMeta(meta, uid, { completed: true, effort: 60 }, T1);
-  }
-  assert.deepEqual(learnFactors(tasks, meta).courses, {}, 'nothing to learn from until a time is recorded');
-  updateMeta(meta, 'a', { actual: 120 }, T2);
-  updateMeta(meta, 'b', { actual: 120 }, T2);
-  assert.equal(learnFactors(tasks, meta).courses.MATH, 2);
-  assert.equal(expectedMinutes({ uid: 'new', course: 'MATH', section: 'canvas', due: MON }, meta, learnFactors(tasks, meta)), 120);
-  updateMeta(meta, 'a', { actual: 60 }, T3); // corrected afterwards
-  updateMeta(meta, 'b', { actual: 60 }, T3);
-  assert.equal(learnFactors(tasks, meta).courses.MATH ?? 1, 1, 'a correction replaces what was learned');
 }
 
 // --- Changed dates sync, and wait safely for a database that cannot record them --------

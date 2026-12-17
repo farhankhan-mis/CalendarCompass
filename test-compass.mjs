@@ -23,6 +23,6 @@ assert.ok(pieceSpot(4).y > 0.8);
 // The backdrop is decoration: hidden from screen readers, and its lines cover a full slide.
 const chart = chartBackdrop();
 assert.equal((chart.match(/aria-hidden="true"/g) || []).length, 2);
-assert.ok(chart.includes('chart-rose') && chart.includes('chart-drift'));
+assert.ok(chart.includes('chart-rose') && chart.includes('chart-lines'));
 
 console.log('Compass tests passed.');

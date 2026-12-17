@@ -2,7 +2,7 @@
 // If config.js is empty this module does nothing and the app stays fully local.
 
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
-import { ApiError, OfflineError, checkConfig, createClient } from './supabase-client.js';
+import { ApiError, OfflineError, checkConfig, connectionMessage, createClient } from './supabase-client.js';
 import { emptySyncState, normalizeSyncState, runSync } from './sync-core.js';
 import { checkNewPassword } from './password-check.js';
 
@@ -61,7 +61,7 @@ export function initSync({ state, persist, render }) {
   function setStatus(text) { $('#privacyStatus').textContent = text; }
   function message(text = '') { $('#syncMessage').textContent = text; }
   function explain(error) {
-    if (error instanceof OfflineError) return 'You appear to be offline. Try again when you have a connection.';
+    if (error instanceof OfflineError || error?.status >= 500) return connectionMessage();
     if (error instanceof ApiError && error.status === 429) return 'Too many attempts. Wait a minute and try again.';
     return error?.message || 'Something went wrong. Please try again.';
   }
@@ -74,7 +74,7 @@ export function initSync({ state, persist, render }) {
   function refreshUi() {
     const user = client.user;
     const waiting = Boolean(user) && client.needsCode;
-    $('#syncButton').textContent = ready() ? 'Sync' : 'Sync devices';
+    $('#syncButton').textContent = ready() ? 'My account' : 'Sign in';
     $('#syncSignedOut').hidden = Boolean(user);
     $('#syncTwoStep').hidden = !waiting;
     $('#syncSignedIn').hidden = !ready();
@@ -112,7 +112,7 @@ export function initSync({ state, persist, render }) {
       await runSync(state, sync, client, report);
       setStatus('Synced across your devices');
     } catch (error) {
-      if (error instanceof OfflineError) setStatus('Offline · changes are saved on this device');
+      if (error instanceof OfflineError) setStatus(`${navigator.onLine === false ? 'Offline' : 'Sync server not reachable'} · changes are saved on this device`);
       else if (error instanceof ApiError && error.status === 401) setStatus('Signed out · sign in again to sync');
       // Refused by the database: two-step sign-in was switched on from another device.
       else if (error instanceof ApiError && error.status === 403) setStatus('Sign out and in again to keep syncing');

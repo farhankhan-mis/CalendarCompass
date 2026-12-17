@@ -9,6 +9,16 @@ export class ApiError extends Error {
 export class OfflineError extends Error {
   constructor() { super('Network unavailable'); this.name = 'OfflineError'; }
 }
+/**
+ * What to tell someone when the account server gave no usable answer. A failed request looks the
+ * same to the browser whether the device is offline, something blocks the address, or the server
+ * is down, so only say "offline" when the device itself says so.
+ */
+export function connectionMessage(online = globalThis.navigator?.onLine) {
+  return online === false
+    ? 'You appear to be offline. Try again when you have a connection.'
+    : 'The account server could not be reached. Your internet may be fine: it can be a short outage, or this Wi-Fi or an ad blocker getting in the way. Wait a few minutes or try mobile data. Everything on this device is safe.';
+}
 
 function isSecretKey(key) {
   if (key.startsWith('sb_secret_')) return true;
@@ -36,7 +46,7 @@ export function checkConfig(url, key) {
 // PostgREST needs values containing reserved characters wrapped in double quotes.
 const quote = value => `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
-export function createClient({ url, key, fetch: fetchFn = (...args) => globalThis.fetch(...args), storage, now = Date.now }) {
+export function createClient({ url, key, fetch: fetchFn = (...args) => globalThis.fetch(...args), storage, now = Date.now, wait = ms => new Promise(done => setTimeout(done, ms)) }) {
   let session = null;
   let refreshing = null;
   try { session = JSON.parse(storage.getItem(SESSION_KEY)); } catch { session = null; }
@@ -65,7 +75,17 @@ export function createClient({ url, key, fetch: fetchFn = (...args) => globalThi
   }
   function clear() { session = null; storage.removeItem(SESSION_KEY); }
 
-  async function call(path, { method = 'GET', body, token, headers = {} } = {}) {
+  /** With `retry`, a request that got no answer or a server error is tried once more. Only for requests that are safe to repeat. */
+  async function call(path, { retry = false, ...options } = {}) {
+    try {
+      return await callOnce(path, options);
+    } catch (error) {
+      if (!retry || !(error instanceof OfflineError || error.status >= 500)) throw error;
+      await wait(1500);
+      return callOnce(path, options);
+    }
+  }
+  async function callOnce(path, { method = 'GET', body, token, headers = {} } = {}) {
     let response;
     try {
       response = await fetchFn(`${url}${path}`, {
@@ -166,13 +186,13 @@ export function createClient({ url, key, fetch: fetchFn = (...args) => globalThi
 
     /** Signs in with email and password. No email is sent. */
     async signIn(email, password) {
-      store(await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } }));
+      store(await call('/auth/v1/token?grant_type=password', { method: 'POST', retry: true, body: { email, password } }));
       return session.user;
     },
 
     /** Creates an account with email and password and signs in. */
     async signUp(email, password) {
-      const data = await call('/auth/v1/signup', { method: 'POST', body: { email, password } });
+      const data = await call('/auth/v1/signup', { method: 'POST', retry: true, body: { email, password } });
       if (!data?.access_token) {
         // Supabase answers without a session when it wants the address confirmed by email first.
         throw new ApiError('The account needs email confirmation. In Supabase, turn off "Confirm email" for the Email provider, then sign in here.', 409);

@@ -38,7 +38,7 @@ runs the parser, planner, and sync tests.
 - `supabase/004_calendar_source.sql`: lets the list of imported files sync between devices
 - `supabase/005_time_tracking.sql`: lets time taken and finish times sync between devices
 - `supabase/006_sections_and_feedback.sql`: the Canvas/Life section of each item, and the feedback table
-- `insights.js`: the numbers behind the Insights tab
+- `insights.js`: the numbers behind the Progress tab
 - `reminders.js`: builds the calendar file of deadline alerts
 - `quickadd.js`: reads a typed line into a Life item
 - `life-import.js`: reads calendar files, pasted lists and .txt/.csv files into Life items
@@ -124,21 +124,21 @@ Each assignment, and each assignment's completion/effort/notes, is merged separa
 
 ## Sections and tabs
 
-The app has two sections. **Canvas Compass** is schoolwork, filled from Canvas calendar files. **Life Compass** is everything else, added by hand. Either can be switched off in Settings (a non-student can hide Canvas Compass); nothing is deleted.
+The app has two sections. **School** is schoolwork, filled from Canvas calendar files. **Life** is everything else, added by hand. Either can be switched off in Settings (a non-student can hide School); nothing is deleted. In the code they are still called `canvas` and `life`, and the pages keep their old addresses.
 
-- **Overview:** one plan across every section that is switched on, and a card leading into each.
-- **Canvas:** Plan, Assignments, and Calendars. Removing an imported file removes the assignments it brought in, and Restore brings them back. Imports are identified only by when they were added; the file name is never kept, because a Canvas download can carry the private feed token in its name.
-- **Life:** Plan and Items. "Add item" takes a name, a list (Home, Car, Bills…), an optional date and time, and how long it will take. Items without a date are listed but not scheduled.
-- **Insights:** completed work per week, on-time rate, streak, time by course or list, and how estimates compared with reality, for everything or one section.
-- **Settings:** sync and account, which screen opens first, which sections show, time per day, theme, celebration effects, the "how long did it take?" prompt, deadline reminders, the introduction, feedback, install, and erasing the device copy. Settings stay on the device.
+- **Home:** one list across both sections, and a card leading into each.
+- **School:** To do, Calendar, All work, and Canvas file. Work that was already due before the day a file is added is left out, with a button to add it anyway, because Canvas does not say what was handed in. Removing a file removes the assignments it brought in, and Restore brings them back. Files are identified only by when they were added; the file name is never kept, because a Canvas download can carry the private feed token in its name.
+- **Life:** To do, Calendar, All items, and Bring in.
+- **Progress:** finished work per week, on-time rate, and days in a row. Time charts appear only for people who switch on the "how long did it take?" question.
+- **Settings:** account, look, help and phone install first; reminders, sections, backup and the rest under "More settings". Settings stay on the device.
 
-A guided tour opens on first use and turns the app to each tab as it describes it. It can be skipped, replayed from Settings, and each tab has a "How this page works" link that replays only that tab's steps.
+A five-step tour opens on first use and turns the app to each tab as it describes it. It can be skipped or replayed from Settings ("Show me around"), and each tab has a "How this page works" link that replays only that tab's steps.
 
 ## Feedback
 
 Settings → Send feedback saves a 1–5 rating, a type (problem, idea, praise) and a message to the `feedback` table. It requires sign-in, is limited to five messages per person per day, and can only be read in the Supabase dashboard (Table Editor → feedback); the app can add rows but never read them. Run `supabase/006_sections_and_feedback.sql` once to switch it on.
 
-Until that file is run, sync keeps working for schoolwork, and items added in Life Compass wait on the device where they were made rather than risk reaching other devices mislabelled as schoolwork.
+Until that file is run, sync keeps working for schoolwork, and items added in Life wait on the device where they were made rather than risk reaching other devices mislabelled as schoolwork.
 
 ## The weekly compass
 
@@ -148,34 +148,37 @@ Each tick is shown as a hit on the compass: a jolt, sparks where the piece moved
 
 ## Focus, picks and putting things back
 
-- **Focus bar:** under the compass on every plan. On Canvas the buttons are classes, on Life they are lists, on the Overview the two sections. Choose one or more, switch on "My picks only", or both. This narrows the next move and the schedule; the compass still counts everything due this week.
-- **Picks:** tap the pin beside any item. Pins sync between devices once `supabase/007_pins.sql` has been run; until then they stay on the device where they were made and upload by themselves afterwards.
-- **Finished this week:** every plan lists what was ticked off since Monday, each with a Put back button.
-- **Editing:** the pencil beside a task opens one edit screen for its due date and time, how long it will take (any number of minutes), how long it took, and notes. The three-dots menu holds the rest: open in Canvas, mark complete or put back, record time, duplicate or move a Life item, remove or restore.
+- **Numbers and filters:** folded under the compass on every list. Show only some classes or lists, or only what is important. The compass still counts everything due this week.
+- **Important:** a tick box in the edit screen. Important things go to the top of their day. (Stored as `pinned`; syncs once `supabase/007_pins.sql` has been run.)
+- **Finished this week:** folded at the end of every list. Tapping a green tick puts something back.
+- **Adding and editing:** one screen for both. It asks what and when; list, repeats, start and end, notes and the rest are under "More options". Typing `pay rent friday 5pm every month #Bills` as the name fills in the day, time, repeat and list (`quickadd.js`, read on the device), says what will be saved, and offers to keep the exact words instead.
 - **Changed dates:** moving a Canvas assignment's date keeps the date Canvas gave. Adding the Canvas file again leaves your date alone unless the instructor has moved the deadline, in which case the new official date takes over and the app says so. The "date changed" mark syncs once `supabase/008_changed_dates.sql` has been run; the new date itself syncs either way.
-- **Quick add:** one typed line becomes a Life item, such as `pay rent friday 5pm every month #Bills 30m`. It is read on the device (`quickadd.js`, no service involved) and the app shows what it understood before saving.
 - **Repeating items:** a Life item can repeat every day, week, two weeks, month or year. Ticking it off adds the next occurrence on its next date; putting it back takes that one away. The rhythm syncs once `supabase/009_repeats.sql` has been run; the items themselves sync either way.
-- **Manage lists:** rename a Life list, merge it into another, or delete it and move or remove its items. Starter lists are offered while Life Compass is empty.
-- **Events:** a Life item with a start and an end (`dentist tuesday 3pm-4pm`, or the "It happens at a set time" box in the form). An event stays on its day in the plan and uses up that day's time, so work is fitted around it. Saving one that overlaps another event shows a warning first, and repeating events are followed forward, so a one-off appointment is checked against a weekly class weeks ahead. The end time syncs once `supabase/010_events.sql` has been run; until then other devices show the event as a task due at its start.
-- **Import (Life):** the Import page reads a calendar file (.ics) from Apple, Google or Outlook, a pasted list, or a .txt or .csv file, and shows what it found before adding anything. Timed entries become events, all-day entries become dated items, and simple repeats carry over; unusual repeats come in once and entries already over are left out. Everything is read on the device (`life-import.js`). It is a one-time copy, not a live link. Adding the same calendar file again updates items instead of duplicating them, and each import can be removed or restored as a whole.
-- **Calendar:** Overview, Canvas and Life each have a month view. Finished items stay on their day crossed out, repeats show ahead faintly, and tapping a day lists its items with the same tick, pin, edit and menu controls as the lists.
-- **Already have a calendar?:** a guide with numbered steps for getting a calendar out of Canvas, Google Calendar, Apple Calendar, Outlook, or an app with no export, ending on the page that reads it. It opens from the welcome screen, the end of the first-run tour, the empty Canvas and Life screens, the Import and Calendars pages, and Settings.
-- **Week headings:** the Assignments and Items pages group work under Overdue, Due this week, one heading per later week, No date, and Finished. Tapping a class or list on a plan opens that page showing only it.
+- **Manage lists:** rename a Life list, merge it into another, or delete it and move or remove its items. Starter lists are offered while Life is empty.
+- **Events:** a Life item with a start and an end (`dentist tuesday 3pm-4pm`, or "It has a start and an end" under More options). Saving one that overlaps another event shows a warning first, and repeating events are followed forward, so a one-off appointment is checked against a weekly class weeks ahead. The end time syncs once `supabase/010_events.sql` has been run; until then other devices show the event as a task due at its start.
+- **Import (Life):** the Bring in page reads a calendar file (.ics) from Apple, Google or Outlook, a pasted list, or a .txt or .csv file, and shows what it found before adding anything. Timed entries become events, all-day entries become dated items, and simple repeats carry over; unusual repeats come in once and entries already over are left out. Everything is read on the device (`life-import.js`). It is a one-time copy, not a live link. Adding the same calendar file again updates items instead of duplicating them, and each import can be removed or restored as a whole.
+- **Calendar:** Home, School and Life each have a month view. Finished items stay on their day crossed out, repeats show ahead faintly, and tapping a day lists its items with the same tick and Edit button as the lists.
+- **Already have a calendar?:** a guide with numbered steps for getting a calendar out of Canvas, Google Calendar, Apple Calendar, Outlook, or an app with no export, ending on the page that reads it. It opens from the welcome screen, the end of the first-run tour, the empty School and Life screens, the pages that read files, and Settings.
+- **Week headings:** the All work and All items pages group work under Overdue, Due this week, one heading per later week, No date, and Finished. Tapping a class or list on a plan opens that page showing only it.
 - **Finishing the week:** ticking the last item glides the page to the compass, the last piece snaps in, and three rings of light spread out from it.
 
-## The week plan
+## The list
 
-The plan spreads open work over the next seven days, earliest deadline first, never more than your study time per day, and looks a second week ahead so that large work due early next week starts this week. Earliest-deadline-first meets every deadline whenever that is possible at all, so anything that still does not fit is a real overload: the app says which assignments are short and by how much.
+Every open task appears exactly once, under when it is due: Overdue, Today, Tomorrow, Later this week, Next week, Later, or Any time (no date). The first one is shown on its own as "Do this first". Earlier versions spread work over the days by minutes per day, which listed one task several times; testers found that confusing, so it was removed in 1.5.0.
 
-After ticking something off, one tap records how long it really took. The planner compares that with the estimate and uses the median ratio, per course (two or more records) and overall (three or more), limited to 0.5×–2.5×, to correct future plans. Run `supabase/005_time_tracking.sql` once so these records sync; until then sync works as before and they stay on the device where they were recorded.
+The "how long did it take?" question is off by default. Switched on in Settings, its answers feed the time charts on Progress. Run `supabase/005_time_tracking.sql` once so they sync.
+
+## Your own colors
+
+Settings → How it looks → "Choose my own colors" offers eight ready sets and three pickers: background, buttons and tabs, and highlights. A small sample shows the result, and "Try them on the whole app first" puts them on every page with a bar to keep them or go back; nothing is saved until then. `colors.js` works out every other color from those three and keeps all words at a contrast of 4.5 to 1 or better, whatever is picked (`test-colors.mjs` checks this over hundreds of combinations). Red still means late and green still means done. The choice stays on the device.
 
 ## Deadline reminders
 
-Settings → Deadline reminders writes your open deadlines to a calendar file with an alert on each (the evening before, 24 hours before, or 2 hours before) and hands it to the phone's share sheet, or downloads it on a computer. The phone's own calendar delivers the alerts, so they arrive with the app closed and nothing is sent to a server. Event ids are stable, so adding the file again after a new import updates the same events in most calendar apps.
+Settings → More settings → Reminders writes your open deadlines to a calendar file with an alert on each (the evening before, 24 hours before, or 2 hours before) and hands it to the phone's share sheet, or downloads it on a computer. The phone's own calendar delivers the alerts, so they arrive with the app closed and nothing is sent to a server. Event ids are stable, so adding the file again after a new import updates the same events in most calendar apps.
 
 ## Accessibility
 
-Built toward WCAG 2.1 AA: a skip link, focus moved to the page heading on every tab change, visible focus rings, text alternatives for every chart value, status messages announced to screen readers, 44-pixel tap targets on the controls used most, reduced-motion support, and light and dark themes. Not yet audited with a screen reader by a person who relies on one.
+Built toward WCAG 2.1 AA: a skip link, focus moved to the page heading on every tab change, visible focus rings, text alternatives for every chart value, status messages announced to screen readers, text of 15 pixels or more nearly everywhere, buttons at least 44 pixels high, reduced-motion support, and light and dark themes. Not yet audited with a screen reader by a person who relies on one.
 
 ## Saved data format (version 4)
 
@@ -188,10 +191,10 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
 
 ## Current scope
 
-- **Canvas Compass:** reads the Canvas calendar file, merges updated exports without duplicating, follows deadline changes, and links back to Canvas
-- **Life Compass:** items and events added by hand or in plain words, lists, repeats, clash warnings, and imports from Apple, Google and Outlook calendar files, pasted lists, .txt and .csv
-- **One plan:** a week plan across both sections fitted to the time available, with overload warnings and estimates that learn from recorded times
-- **Progress:** the weekly repair compass, picks, Insights charts, and deadline alerts exported to the phone's calendar
+- **School:** reads the Canvas calendar file, leaves out work already past due, merges updated files without duplicating, follows deadline changes, and links back to Canvas
+- **Life:** items and events added by hand or in plain words, lists, repeats, clash warnings, and imports from Apple, Google and Outlook calendar files, pasted lists, .txt and .csv
+- **One list:** everything once, by when it is due, with what to do first at the top
+- **Progress:** the weekly repair compass, charts, and deadline alerts exported to the phone's calendar
 - **Local first:** works offline with no account; optional sign-in syncs between devices
 - **Safety nets:** backup to a file and restore from it, a notice when a new version is ready, plain messages when storage is full or a file is wrong, and a cap of 500 items per import
 - **Help:** a guided tour, per-page help, a guide for bringing in an existing calendar, a privacy page, and a feedback form
@@ -221,6 +224,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
    - 1.4.0: tidier phone layout (even gaps, rounded cards, pill switch for page tabs, two-by-two number tiles), floating main tabs on phones, and a tab change where the tapped tab zooms forward into its page
    - 1.4.1: the tidy layout and floating main tabs on laptop screens too
    - 1.4.2: tab change retimed, and the background rose no longer snaps back after it
+   - 1.5.0: after the first user feedback: one calm look (the moving background and big tab animations are gone), your own colors in Settings, numbers and filters folded away, a five-step tour, and a retry and clearer message when the account server cannot be reached. Canvas files start from today, each task is listed once, one Edit button, one Add something button, plainer words, larger text and buttons, and shorter Settings
 9. Next: to be decided
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 

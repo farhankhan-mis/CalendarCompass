@@ -402,3 +402,35 @@ const KEY = 'sb_publishable_test';
 }
 
 console.log('Sync tests passed.');
+
+// A dropped or failed sign-up is tried once more; a refused one, or a data write, is not.
+{
+  const { connectionMessage } = await import('./supabase-client.js');
+  const make = answers => {
+    let calls = 0;
+    const fetch = async () => { const next = answers[Math.min(calls++, answers.length - 1)]; if (next === 'down') throw new TypeError('Failed to fetch'); return next(); };
+    const store = new Map();
+    const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+    return { client: createClient({ url: 'https://abc.supabase.co', key: 'sb_publishable_x', fetch, storage, wait: async () => {} }), calls: () => calls };
+  };
+  const reply = (status, body) => () => new Response(JSON.stringify(body), { status });
+  const good = reply(200, { access_token: 'a.b.c', refresh_token: 'r', expires_in: 3600, user: { id: 'u', email: 'a@b.c' } });
+  for (const first of ['down', reply(526, {})]) {
+    const t = make([first, good]);
+    assert.equal((await t.client.signUp('a@b.c', 'x')).email, 'a@b.c');
+    assert.equal(t.calls(), 2);
+  }
+  const dead = make(['down']);
+  await assert.rejects(dead.client.signUp('a@b.c', 'x'), OfflineError);
+  assert.equal(dead.calls(), 2);
+  const refused = make([reply(422, { msg: 'exists' })]);
+  await assert.rejects(refused.client.signUp('a@b.c', 'x'), ApiError);
+  assert.equal(refused.calls(), 1);
+  const write = make([good, 'down']);
+  await write.client.signIn('a@b.c', 'x');
+  await assert.rejects(write.client.insert('feedback', {}), OfflineError);
+  assert.equal(write.calls(), 2);
+  assert.match(connectionMessage(false), /offline/);
+  assert.doesNotMatch(connectionMessage(true), /offline/);
+  console.log('Connection tests passed.');
+}

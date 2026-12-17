@@ -127,7 +127,7 @@ export function chartBackdrop() {
     return `<path d="${d}"/>`;
   };
   return `<div class="chart-rose-wrap"><svg class="chart-rose" viewBox="0 0 400 400" aria-hidden="true">${rings}${rays}</svg></div>
-    <svg class="chart-lines" viewBox="0 0 1800 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g class="chart-drift">${[
+    <svg class="chart-lines" viewBox="0 0 1800 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g>${[
     wave(120, 38, 0), wave(170, 30, 90), wave(430, 44, 210), wave(470, 34, 40), wave(505, 22, 150), wave(760, 40, 120), wave(805, 28, 260)
   ].join('')}</g></svg>`;
 }

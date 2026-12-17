@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
-  NO_DATE, STATE_VERSION, addItem, buildWeekPlan, editItem, emptyState, expectedMinutes, hasDate, isOverdue,
-  learnFactors, listCalendars, mergeImport, migrateState, setCalendarDeleted, updateMeta
+  NO_DATE, STATE_VERSION, addItem, editItem, emptyState, hasDate, isOverdue,
+  listCalendars, mergeImport, migrateState, setCalendarDeleted, updateMeta
 } from './planner.js';
 import { onTimeRate } from './insights.js';
 import { emptySyncState, normalizeSyncState, runSync } from './sync-core.js';
@@ -51,7 +51,6 @@ const T1 = '2026-12-05T10:00:00.000Z', T2 = '2026-12-05T11:00:00.000Z';
   const { tasks } = addItem([], { title: 'Someday' }, 'life-1', T1);
   const meta = {};
   assert.equal(isOverdue(tasks[0], meta, noon), false, 'never overdue');
-  assert.deepEqual(buildWeekPlan(tasks, meta, 120, noon).days.flatMap(day => day.items), [], 'not scheduled into the week');
   updateMeta(meta, 'life-1', { completed: true }, T1);
   assert.equal(onTimeRate(tasks, meta).rate, null, 'neither on time nor late');
 }
@@ -65,20 +64,6 @@ const T1 = '2026-12-05T10:00:00.000Z', T2 = '2026-12-05T11:00:00.000Z';
   const legacy = migrateState({ tasks: [{ uid: 'old', due: T1 }, { uid: 'life-9', due: T1, section: 'life', source: '' }] }).tasks;
   assert.equal(setCalendarDeleted(legacy, '', true, T2), 1);
   assert.deepEqual(legacy.map(t => [t.uid, t.deleted]), [['old', true], ['life-9', false]]);
-}
-
-// --- Estimates are learned separately for schoolwork and everyday items -----------
-{
-  const tasks = [], meta = {};
-  for (const [uid, section, course] of [['a', 'canvas', 'MATH'], ['b', 'canvas', 'BIO'], ['c', 'canvas', 'ENG'], ['d', 'life', 'Home']]) {
-    tasks.push({ uid, title: uid, course, section, due: T1, deleted: false });
-    updateMeta(meta, uid, { completed: true, effort: 60, actual: 120 }, T1);
-  }
-  const factors = learnFactors(tasks, meta);
-  assert.deepEqual(factors.sections, { canvas: 2 }, 'one record is too few to judge Life items');
-  const open = (section, course) => ({ uid: 'open', title: 'x', course, section, due: T2 });
-  assert.equal(expectedMinutes(open('canvas', 'HIST'), meta, factors), 120, 'schoolwork uses what schoolwork taught');
-  assert.equal(expectedMinutes(open('life', 'Bills'), meta, factors), 60, 'paying a bill is not slowed down by essays');
 }
 
 // --- Sync carries the section, and never lets an old database mislabel a Life item ---

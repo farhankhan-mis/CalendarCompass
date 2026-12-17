@@ -136,6 +136,27 @@ export function mergeImport(tasks, imported, now = nowIso(), source = now) {
 }
 
 /**
+ * A Canvas file holds the whole semester but never says what was handed in. So work that was
+ * already due before the day of the import is set apart in `past` instead of landing in the
+ * list as overdue. Anything the app already knows stays in `keep`, so it can be updated.
+ */
+export function splitPastDue(imported, tasks, now = Date.now()) {
+  const known = new Set(tasks.map(task => task.uid)), today = +startOfDay(now);
+  const keep = [], past = [];
+  for (const item of imported) (known.has(item.uid) || +new Date(item.due) >= today ? keep : past).push(item);
+  return { keep, past };
+}
+
+/**
+ * Open assignments from earlier imports that were already past due on the day they came in.
+ * `kept` holds the imports whose old work the person chose to keep.
+ */
+export function staleImports(tasks, meta, kept = []) {
+  return tasks.filter(task => task.section === 'canvas' && !task.deleted && !task.canvasDue && !isComplete(meta, task.uid)
+    && !Number.isNaN(Date.parse(task.source)) && !kept.includes(task.source) && +new Date(task.due) < +startOfDay(task.source));
+}
+
+/**
  * The imports that brought tasks in, newest first. Each is
  * { id, addedAt, total, active, removed, courses }; `removed` means every task in it
  * is currently removed. Tasks from before imports were tracked share the id ''.
@@ -382,100 +403,6 @@ export function updateMeta(meta, uid, changes, now = nowIso()) {
   return next;
 }
 
-/**
- * Learns how long work really takes compared with the estimates, from finished tasks
- * where the student recorded the actual time. Uses the median ratio, so one odd task
- * does not skew it, per course (2+ samples) and overall (3+ samples), kept within 0.5x-2.5x.
- */
-export function learnFactors(tasks, meta) {
-  const byCourse = new Map(), bySection = new Map(), all = [];
-  for (const task of tasks) {
-    const entry = meta[task.uid];
-    if (task.deleted || !entry?.completed || !(entry.actual > 0)) continue;
-    const ratio = entry.actual / (Number(entry.effort) || DEFAULT_EFFORT);
-    all.push(ratio);
-    if (task.section) bySection.set(task.section, [...(bySection.get(task.section) || []), ratio]);
-    if (!byCourse.has(task.course)) byCourse.set(task.course, []);
-    byCourse.get(task.course).push(ratio);
-  }
-  const median = list => {
-    const sorted = [...list].sort((a, b) => a - b), mid = sorted.length >> 1;
-    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-  };
-  const bound = value => Math.min(2.5, Math.max(0.5, value));
-  const courses = {};
-  for (const [course, list] of byCourse) if (list.length >= 2) courses[course] = bound(median(list));
-  // Schoolwork and errands run over in different ways, so each section also gets its own figure.
-  const sections = {};
-  for (const [section, list] of bySection) if (list.length >= 3) sections[section] = bound(median(list));
-  return { overall: all.length >= 3 ? bound(median(all)) : 1, courses, sections, samples: all.length };
-}
-
-/** The estimate for a task, corrected by what was learned, rounded to 5 minutes. */
-export function expectedMinutes(task, meta, factors = null) {
-  // Most specific first: this course or list, then this section, then everything.
-  const general = task.section ? factors?.sections?.[task.section] ?? 1 : factors?.overall ?? 1;
-  const factor = factors?.courses?.[task.course] ?? general;
-  return Math.max(5, Math.round((effortOf(meta, task.uid) * factor) / 5) * 5);
-}
-
-/**
- * Spreads open work over the coming days, earliest deadline first, never planning more
- * than `minutesPerDay` on a day and never planning a task after its deadline if it can
- * be avoided. Earliest-deadline-first is the ordering that meets every deadline whenever
- * meeting them all is possible, so anything left over is a real overload, reported in
- * `atRisk` with how many minutes do not fit. Looks two weeks ahead so that a big task due
- * early next week starts this week; returns the first `days` days.
- */
-export function buildWeekPlan(openTasks, meta, minutesPerDay, now = Date.now(), factors = null, days = 7) {
-  const horizon = days * 2;
-  const first = startOfDay(now);
-  const slots = Array.from({ length: horizon }, (_, index) => {
-    const date = new Date(first);
-    date.setDate(first.getDate() + index);
-    return { date: date.toISOString(), items: [], planned: 0, capacity: minutesPerDay, events: 0 };
-  });
-  const place = (task, need, from, to, late) => {
-    for (let index = from; index <= to && need > 0; index++) {
-      const slot = slots[index];
-      const minutes = Math.min(need, slot.capacity - slot.planned);
-      if (minutes <= 0) continue;
-      slot.items.push({ task, minutes, late });
-      slot.planned += minutes;
-      need -= minutes;
-    }
-    return need;
-  };
-  const atRisk = [];
-  let needed = 0;
-  // Events go on their own day first and use up its time; work is then fitted around them.
-  // One that has already passed is not planned: it shows as overdue until it is ticked off.
-  const queue = [...openTasks].sort((a, b) => new Date(a.due) - new Date(b.due));
-  for (const task of queue.filter(isEvent)) {
-    const slot = slots[daysUntil(task.due, now)];
-    if (!slot || Date.parse(task.ends) <= now) continue;
-    const minutes = eventMinutes(task);
-    slot.items.push({ task, minutes, late: false, event: true });
-    slot.planned += minutes;
-    slot.events += minutes;
-    if (daysUntil(task.due, now) < days) needed += minutes;
-  }
-  for (const task of queue) {
-    if (isEvent(task)) continue;
-    const dueIn = daysUntil(task.due, now);
-    if (dueIn >= horizon) continue;
-    const need = expectedMinutes(task, meta, factors);
-    if (dueIn < days) needed += need;
-    const lastDay = Math.max(0, dueIn);
-    const short = place(task, need, 0, lastDay, dueIn < 0);
-    if (short > 0) {
-      if (dueIn >= 0) atRisk.push({ task, shortBy: short });
-      place(task, short, lastDay + 1, horizon - 1, true);
-    }
-  }
-  return { days: slots.slice(0, days), atRisk, needed, capacity: minutesPerDay * days, overloaded: atRisk.length > 0 };
-}
-
 /** Marks a task removed (or restores it) without dropping the record, so the change can sync. */
 export function setDeleted(tasks, uid, deleted, now = nowIso()) {
   const task = tasks.find(item => item.uid === uid);
@@ -504,29 +431,6 @@ export function isPastDue(due, now = Date.now()) {
 export function isOverdue(task, meta, now = Date.now()) {
   // An event is only late once it has finished.
   return !isComplete(meta, task.uid) && isPastDue(task.ends || task.due, now);
-}
-
-export function priority(task, meta, now = Date.now()) {
-  const days = daysUntil(task.due, now);
-  const urgency = isPastDue(task.due, now) ? 140 : days === 0 ? 120 : Math.max(15, 100 - days * 12);
-  return urgency + Math.min(effortOf(meta, task.uid) / 3, 50);
-}
-
-export function rankByPriority(tasks, meta, now = Date.now()) {
-  return [...tasks].sort((a, b) => priority(b, meta, now) - priority(a, meta, now));
-}
-
-/** Fills the available minutes with the highest-priority tasks; the last one may be partial. */
-export function buildPlan(openTasks, meta, availableMinutes, now = Date.now()) {
-  let remaining = availableMinutes;
-  const plan = [];
-  for (const task of rankByPriority(openTasks, meta, now)) {
-    if (remaining <= 0) break;
-    const minutes = Math.min(effortOf(meta, task.uid), remaining);
-    plan.push({ task, minutes });
-    remaining -= minutes;
-  }
-  return plan;
 }
 
 export function isPinned(meta, uid) { return Boolean(meta[uid]?.pinned); }
@@ -594,6 +498,26 @@ export function groupByWeek(tasks, meta, now = Date.now()) {
   }
   return [...groups.values()].sort((a, b) => a.order - b.order).map(({ order, ...group }) => group);
 }
+
+/**
+ * What is open, under the headings a plan shows: overdue, today, tomorrow, later this week,
+ * next week, later, and any time (no date). Each task appears exactly once, by when it is due.
+ * Inside a heading the important ones come first, then the soonest. Empty headings are left out.
+ */
+export function agenda(openTasks, meta, now = Date.now()) {
+  const nextWeek = weekAfter(weekStart(now)), after = weekAfter(nextWeek);
+  const kindOf = task => {
+    if (!hasDate(task)) return 'anytime';
+    if (isOverdue(task, meta, now)) return 'overdue';
+    const days = daysUntil(task.due, now), due = +new Date(task.due);
+    return days <= 0 ? 'today' : days === 1 ? 'tomorrow' : due < nextWeek ? 'week' : due < after ? 'nextweek' : 'later';
+  };
+  const groups = Object.fromEntries(AGENDA_KINDS.map(kind => [kind, []]));
+  for (const task of sortByDue(openTasks)) groups[kindOf(task)].push(task);
+  return AGENDA_KINDS.filter(kind => groups[kind].length)
+    .map(kind => ({ kind, tasks: groups[kind].sort((a, b) => isPinned(meta, b.uid) - isPinned(meta, a.uid)) }));
+}
+const AGENDA_KINDS = ['overdue', 'today', 'tomorrow', 'week', 'nextweek', 'later', 'anytime'];
 
 /** Midnight (local time) on the Monday of the week containing `now`. */
 export function weekStart(now = Date.now()) {

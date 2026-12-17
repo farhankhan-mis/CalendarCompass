@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildWeekPlan, emptyState, expectedMinutes, learnFactors, mergeImport, updateMeta } from './planner.js';
+import { emptyState, mergeImport, updateMeta } from './planner.js';
 import { courseTime, estimateAccuracy, finished, onTimeRate, streak, weeklyCompletions } from './insights.js';
 import { buildReminderCalendar, leadMinutes } from './reminders.js';
 import { emptySyncState, normalizeSyncState, runSync } from './sync-core.js';
@@ -8,75 +8,6 @@ import { ApiError } from './supabase-client.js';
 const at = (y, m, d, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
 const task = (uid, due, course = 'BIO 1', extra = {}) => ({ uid, title: `Task ${uid}`, course, description: '', url: '', due: due.toISOString(), ...extra });
 const finish = (meta, uid, when, effort, actual) => updateMeta(meta, uid, { completed: true, effort, ...(actual ? { actual } : {}) }, when.toISOString());
-
-// --- Learning from recorded times -------------------------------------------
-{
-  const tasks = ['a', 'b', 'c'].map(uid => task(uid, at(2026, 12, 1), 'MATH 2')).concat(task('d', at(2026, 12, 1), 'ART 1'));
-  const meta = {};
-  assert.deepEqual(learnFactors(tasks, meta), { overall: 1, courses: {}, sections: {}, samples: 0 }, 'nothing recorded means no adjustment');
-  finish(meta, 'a', at(2026, 11, 30), 60, 90);   // 1.5x
-  assert.deepEqual(learnFactors(tasks, meta).courses, {}, 'one sample is not enough to judge a course');
-  finish(meta, 'b', at(2026, 11, 30), 60, 120);  // 2x
-  finish(meta, 'c', at(2026, 11, 30), 60, 600);  // 10x: an outlier
-  finish(meta, 'd', at(2026, 11, 30), 60);       // no time recorded: ignored
-  const learned = learnFactors(tasks, meta);
-  assert.equal(learned.samples, 3);
-  assert.equal(learned.courses['MATH 2'], 2, 'the median ignores the outlier');
-  assert.equal(learned.overall, 2);
-  assert.equal(learned.courses['ART 1'], undefined);
-
-  const open = task('e', at(2026, 12, 9), 'MATH 2'), other = task('f', at(2026, 12, 9), 'ART 1');
-  updateMeta(meta, 'e', { effort: 45 });
-  assert.equal(expectedMinutes(open, meta, learned), 90, 'a course factor scales the estimate');
-  assert.equal(expectedMinutes(other, meta, learned), 120, 'other courses fall back to the overall factor');
-  assert.equal(expectedMinutes(open, meta), 45, 'without factors the estimate is used as is');
-
-  finish(meta, 'a', at(2026, 11, 30), 60, 6000);
-  finish(meta, 'b', at(2026, 11, 30), 60, 6000);
-  assert.equal(learnFactors(tasks, meta).courses['MATH 2'], 2.5, 'factors are kept within sensible bounds');
-  tasks[0].deleted = true; tasks[1].deleted = true;
-  assert.equal(learnFactors(tasks, meta).samples, 1, 'removed tasks do not count');
-}
-
-// --- Week plan --------------------------------------------------------------
-{
-  const noon = at(2026, 12, 7, 12); // a Monday
-  const meta = {};
-  const essay = task('essay', at(2026, 12, 9, 17));   // Wednesday, 3 hours
-  const quiz = task('quiz', at(2026, 12, 8, 9));      // Tuesday, 1 hour
-  const far = task('far', at(2026, 12, 30, 9));       // beyond the two-week look-ahead
-  updateMeta(meta, 'essay', { effort: 180 });
-  const plan = buildWeekPlan([essay, quiz, far], meta, 120, noon);
-  assert.equal(plan.days.length, 7);
-  assert.equal(plan.capacity, 840);
-  assert.equal(plan.needed, 240);
-  assert.equal(plan.overloaded, false);
-  const shape = plan.days.map(day => day.items.map(item => [item.task.uid, item.minutes]));
-  assert.deepEqual(shape.slice(0, 3), [[['quiz', 60], ['essay', 60]], [['essay', 120]], []], 'earliest deadline first, big work is spread over the days before it is due');
-  assert.ok(plan.days.every(day => day.planned <= day.capacity), 'no day is over its limit');
-  assert.ok(plan.days.flatMap(day => day.items).every(item => !item.late));
-
-  // More work than time: the shortfall is reported and still scheduled, marked late.
-  const big = task('big', at(2026, 12, 8, 17));
-  updateMeta(meta, 'big', { effort: 300 });
-  const tight = buildWeekPlan([big], meta, 60, noon);
-  assert.equal(tight.overloaded, true);
-  assert.deepEqual(tight.atRisk.map(item => [item.task.uid, item.shortBy]), [['big', 180]]);
-  assert.deepEqual(tight.days.slice(0, 5).map(day => day.items.map(item => item.late)), [[false], [false], [true], [true], [true]]);
-
-  // Already overdue work goes first and is marked late, but is not counted as "at risk".
-  const old = task('old', at(2026, 12, 5, 9));
-  const late = buildWeekPlan([old, quiz], meta, 120, noon);
-  assert.deepEqual(late.days[0].items.map(item => [item.task.uid, item.late]), [['old', true], ['quiz', false]]);
-  assert.equal(late.overloaded, false);
-
-  // A big task due early next week starts this week.
-  const next = task('next', at(2026, 12, 15, 9));
-  updateMeta(meta, 'next', { effort: 240 });
-  const ahead = buildWeekPlan([next], meta, 30, noon);
-  assert.equal(ahead.days.reduce((sum, day) => sum + day.planned, 0), 210, 'work is pulled forward into this week');
-  assert.deepEqual(buildWeekPlan([], meta, 120, noon).days.map(day => day.items.length), [0, 0, 0, 0, 0, 0, 0]);
-}
 
 // --- Insights ---------------------------------------------------------------
 {
@@ -194,4 +125,4 @@ const finish = (meta, uid, when, effort, actual) => updateMeta(meta, uid, { comp
   assert.equal(normalizeSyncState(JSON.parse(JSON.stringify(tablet.sync))).metaTier, undefined, 'the full columns are tried again after a restart');
 }
 
-console.log('insights, week plan, reminders and time-tracking sync tests passed');
+console.log('insights, reminders and time-tracking sync tests passed');

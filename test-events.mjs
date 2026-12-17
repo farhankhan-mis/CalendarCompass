@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { addItem, addNextOccurrence, buildWeekPlan, changeDue, editItem, emptyState, eventMinutes, findClashes, isEvent, isOverdue, migrateState, updateMeta } from './planner.js';
+import { addItem, addNextOccurrence, changeDue, editItem, emptyState, eventMinutes, findClashes, isEvent, isOverdue, migrateState, updateMeta } from './planner.js';
 import { parseQuickAdd } from './quickadd.js';
 import { buildReminderCalendar } from './reminders.js';
 import { emptySyncState, normalizeSyncState, runSync } from './sync-core.js';
@@ -72,25 +72,6 @@ const NOW = +at(2026, 12, 7, 8, 0); // Monday morning
   const withNext = [...tasks, { ...klass, uid: 'class~20261214', due: at(2026, 12, 14, 10, 0).toISOString(), ends: at(2026, 12, 14, 11, 15).toISOString() }];
   assert.deepEqual(names(findClashes(withNext, {}, klass, { ahead: true })), []);
   assert.deepEqual(findClashes(tasks, {}, tasks.find(t => t.uid === 'chore')), [], 'a task has nothing to clash with');
-}
-
-// --- Events in the week plan --------------------------------------------------------------
-{
-  let list = [];
-  const put = (uid, title, due, ends) => { list = addItem(list, { title, due, ends }, uid, T).tasks; };
-  put('dentist', 'Dentist', at(2026, 12, 8, 15, 0), at(2026, 12, 8, 16, 0));   // Tuesday, 1h
-  put('shift', 'Shift', at(2026, 12, 9, 9, 0), at(2026, 12, 9, 17, 0));         // Wednesday, 8h
-  put('essay', 'Essay', at(2026, 12, 9));                                        // task due Wednesday
-  put('gone', 'Earlier today', at(2026, 12, 7, 6, 0), at(2026, 12, 7, 7, 0));   // already over
-  const meta = {}; updateMeta(meta, 'essay', { effort: 240 });
-  const plan = buildWeekPlan(list, meta, 120, NOW);
-  const day = index => plan.days[index].items.map(item => [item.task.title, item.minutes, Boolean(item.event)]);
-  assert.deepEqual(day(0), [['Essay', 120, false]], 'an event that is over is not planned');
-  assert.deepEqual(day(1), [['Dentist', 60, true], ['Essay', 60, false]], 'the appointment leaves one hour for work');
-  assert.deepEqual(day(2), [['Shift', 480, true]], 'a full shift fills the day');
-  assert.deepEqual([plan.days[1].events, plan.days[2].events, plan.days[2].planned], [60, 480, 480]);
-  assert.deepEqual(plan.atRisk.map(item => [item.task.title, item.shortBy]), [['Essay', 60]], 'the shift is not what is at risk; the essay squeezed by it is');
-  assert.equal(buildWeekPlan(list.filter(t => t.uid !== 'essay'), meta, 120, NOW).overloaded, false, 'events alone never overload a week');
 }
 
 // --- Quick add: a time range makes an event ------------------------------------------------
