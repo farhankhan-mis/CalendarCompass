@@ -397,8 +397,8 @@
         <label class="check-line" for="itemImportant"><input id="itemImportant" type="checkbox"> <span>This is important (it goes to the top of its day)</span></label>
         <div id="itemListWrap">
           <label for="itemList">List</label>
-          <input id="itemList" type="text" maxlength="60" autocomplete="off" list="listNames" placeholder="Personal">
-          <datalist id="listNames"></datalist>
+          <input id="itemList" type="text" maxlength="60" autocomplete="off" placeholder="Personal">
+          <div id="listNames" class="chips list-names" role="group" aria-label="Your lists"></div>
           <p class="sync-hint">Lists keep things together, such as Home, Car or Bills. Type a new name to start one.</p>
         </div>
         <div id="itemEventWrap">

@@ -225,6 +225,7 @@ Stored under the `canvas-compass-v1` key; older data is upgraded automatically o
    - 1.4.1: the tidy layout and floating main tabs on laptop screens too
    - 1.4.2: tab change retimed, and the background rose no longer snaps back after it
    - 1.5.0: after the first user feedback: one calm look (the moving background and big tab animations are gone), your own colors in Settings, numbers and filters folded away, a five-step tour, and a retry and clearer message when the account server cannot be reached. Canvas files start from today, each task is listed once, one Edit button, one Add something button, plainer words, larger text and buttons, and shorter Settings
+   - 1.5.1: drop-downs that match the rest of the app
 9. Next: to be decided
 10. Later: email-sending service for password resets, then a school pilot after its IT and privacy review.
 

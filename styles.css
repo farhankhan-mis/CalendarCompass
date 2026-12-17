@@ -867,3 +867,26 @@ body { font-size: 17px; }
 #colorsDialog input[type="color"] { flex: none; width: 64px; height: 48px; margin: 0; padding: 4px; border: 1px solid var(--ink); border-radius: 10px; background: var(--bg); cursor: pointer; }
 .try-bar button { min-height: 44px; }
 .try-bar .plain { background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+
+/* --- Drop-downs in the app's own style ---
+   Every browser gets the same box and arrow. Where the open list can be styled too (Chrome, Edge),
+   it matches; elsewhere, such as on an iPhone, the phone's own list opens. */
+select { appearance: none; padding-right: 40px !important; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%) !important;
+  background-position: right 21px center, right 15px center !important; background-size: 6px 6px !important; background-repeat: no-repeat !important; }
+select:focus-visible { outline: 0; border-color: var(--ink) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--main) 28%, transparent); }
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { display: flex !important; align-items: center; justify-content: space-between; padding-right: 14px !important; background-image: none !important; }
+  select::picker-icon { content: ''; flex: none; width: 8px; height: 8px; margin: -4px 3px 0 10px; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; transition: rotate .15s, margin .15s; }
+  select:open::picker-icon { margin-top: 4px; rotate: 225deg; }
+  ::picker(select) { margin: 6px 0; padding: 6px; max-height: min(360px, 60vh); border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 30px rgb(0 0 0 / .28); }
+  option { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border-radius: 11px; background: none; color: var(--ink); font: 400 16px var(--sans); cursor: pointer; }
+  option:hover, option:focus-visible { outline: 0; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+  option:checked { background: var(--main); color: var(--on-main); font-weight: 600; }
+  option:checked:focus-visible { box-shadow: inset 0 0 0 2px var(--on-main); }
+  option::checkmark { content: '✓'; order: 1; margin-left: auto; }
+  option[hidden] { display: none; }
+}
+.list-names { margin-top: 10px; }
+.list-names:empty { display: none; }

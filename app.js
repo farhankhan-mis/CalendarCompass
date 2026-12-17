@@ -18,7 +18,7 @@ import { COLOR_SETS, palette, readColors, sameColors } from './colors.js';
 
 const STORAGE_KEY = 'canvas-compass-v1';
 const PREFS_KEY = 'canvas-compass-prefs';
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 // Each main tab and the pages inside it; the first page is the one a bare link opens.
 const ROUTES = { overview: ['home', 'calendar'], canvas: ['plan', 'calendar', 'assignments', 'calendars'], life: ['plan', 'calendar', 'items', 'import'], insights: ['home'], settings: ['home'] };
 // Links saved before the app had sections still land somewhere sensible.
@@ -281,8 +281,6 @@ function render() {
   renderImports();
   for (const scope of Object.keys(CAL_IDS)) renderCalendar(scope);
   renderInsights();
-  $('#listNames').innerHTML = [...new Set(state.tasks.filter(task => task.section === 'life').map(task => task.course))].sort()
-    .map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
 }
 
 // This week's compass: in pieces on Monday, mended piece by piece as things get ticked off.
@@ -842,6 +840,11 @@ let itemPreset = {};          // what a new item starts with: { date, list }
 let typed = null;             // what was understood from the name box of a new item, while it is being used
 let typedOff = false;         // "Keep my exact words" was chosen
 const touched = new Set();    // boxes the person set by hand: typing in the name no longer changes these
+/** Shows which of the list buttons matches what is in the box. */
+function markList() {
+  const current = $('#itemList').value.trim() || 'Personal';
+  for (const chip of document.querySelectorAll('[data-list-name]')) chip.setAttribute('aria-pressed', String(chip.dataset.listName === current));
+}
 function openItemDialog(uid = '', focus = '', preset = {}) {
   const task = uid ? state.tasks.find(t => t.uid === uid) : null;
   if (uid && !task) return;
@@ -860,6 +863,10 @@ function openItemDialog(uid = '', focus = '', preset = {}) {
   $('#itemLink').hidden = !url;
   if (url) $('#itemLink').href = url;
   $('#itemList').value = task && !canvas ? task.course : preset.list || '';
+  // Lists already in use are one tap away.
+  $('#listNames').innerHTML = [...new Set(state.tasks.filter(item => item.section === 'life' && !item.deleted).map(item => item.course))].sort()
+    .map(name => `<button type="button" class="chip" data-list-name="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('');
+  markList();
   $('#itemListWrap').hidden = canvas;
   $('#itemEventWrap').hidden = canvas;
   $('#itemEvent').checked = isEvent(task);
@@ -1529,6 +1536,13 @@ $('#fileInput').addEventListener('change', e => {
 });
 $('#themeSelect').addEventListener('change', e => { prefs.theme = e.target.value; savePrefs(); stopTrying(); });
 $('#openColors').addEventListener('click', openColors);
+$('#listNames').addEventListener('click', e => {
+  const chip = e.target.closest('[data-list-name]');
+  if (!chip) return;
+  $('#itemList').value = chip.dataset.listName;
+  $('#itemList').dispatchEvent(new Event('input', { bubbles: true }));
+});
+$('#itemList').addEventListener('input', markList);
 $('#colorSets').addEventListener('click', e => {
   const set = COLOR_SETS[e.target.closest('[data-set]')?.dataset.set];
   if (!set) return;
