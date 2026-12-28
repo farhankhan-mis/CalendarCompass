@@ -172,6 +172,10 @@ The "how long did it take?" question is off by default. Switched on in Settings,
 
 Settings → How it looks → "Choose my own colors" offers eight ready sets and three pickers: background, buttons and tabs, and highlights. A small sample shows the result, and "Try them on the whole app first" puts them on every page with a bar to keep them or go back; nothing is saved until then. `colors.js` works out every other color from those three and keeps all words at a contrast of 4.5 to 1 or better, whatever is picked (`test-colors.mjs` checks this over hundreds of combinations). Red still means late and green still means done. The choice stays on the device.
 
+## Keeping sync awake
+
+Supabase pauses free projects that are quiet for about a week. `.github/workflows/keepalive.yml` runs `keepalive.mjs` on Mondays and Thursdays: two small requests using only the public address and publishable key, with no sign-in. If the project does not answer, the run fails and GitHub sends an email. GitHub switches scheduled runs off after 60 days with no changes to the repository; it emails first, and Actions → Keep sync awake → Enable brings it back.
+
 ## Deadline reminders
 
 Settings → More settings → Reminders writes your open deadlines to a calendar file with an alert on each (the evening before, 24 hours before, or 2 hours before) and hands it to the phone's share sheet, or downloads it on a computer. The phone's own calendar delivers the alerts, so they arrive with the app closed and nothing is sent to a server. Event ids are stable, so adding the file again after a new import updates the same events in most calendar apps.

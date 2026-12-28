@@ -1,0 +1,21 @@
+# Checks in with the Supabase project twice a week so the free plan does not pause it for
+# being quiet. If the project does not answer, this run fails and GitHub emails the owner.
+name: Keep sync awake
+
+on:
+  schedule:
+    - cron: '17 13 * * 1,4' # Mondays and Thursdays, about 8 AM Eastern
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-in:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node keepalive.mjs
